@@ -344,21 +344,26 @@ export function alphaCen() {
 }
 
 /**
- * 判斷是否有一顆星「被甩出去」：它離另外兩顆的質心超過 farAU，
- * 而且相對於那一對的能量為正（已經逃逸，不會再回來）。回傳被甩出的編號或 -1。
+ * 判斷是否有一顆星「被甩出去」，回傳被甩出的編號或 -1。三個條件都要成立：
+ *   1. 距離最近的兩顆互相束縛（它們是留下來的那一對）
+ *   2. 第三顆離那一對的質心超過 farAU
+ *   3. 第三顆相對於那一對的能量為正（已經逃逸，不會再回來）
+ * 2026-12-13 修正：原本沒有條件 1，遠方的星還受束縛時，會把近距離互繞的其中一顆誤判為甩出。
  */
 export function escaped(G, m, x, y, z, vx, vy, vz, farAU, alive = [true, true, true]) {
-  for (let i = 0; i < 3; i++) {
-    if (!alive[i]) continue;
-    const [j, k] = [0, 1, 2].filter(q => q !== i);
-    const M = m[j] + m[k];
-    if (M <= 0) continue;
-    const c = (a, b) => (m[j] * a[j] + m[k] * a[k]) / M;
-    const d = len3(x[i] - c(x), y[i] - c(y), z[i] - c(z));
-    if (d < farAU) continue;
-    const dvx = vx[i] - c(vx), dvy = vy[i] - c(vy), dvz = vz[i] - c(vz);
-    const v2 = dvx * dvx + dvy * dvy + dvz * dvz;
-    if (0.5 * v2 - G * (M + m[i]) / d > 0) return i;
+  // 已相撞的星位置跟著吞掉它的那顆（距離 0），自然會被當成一對
+  let r = Infinity, i = 0, j = 1, k = 2;
+  for (const [a, b, c] of [[0, 1, 2], [0, 2, 1], [1, 2, 0]]) {
+    const d = len3(x[b] - x[a], y[b] - y[a], z[b] - z[a]);
+    if (d < r) { r = d; j = a; k = b; i = c; }
   }
-  return -1;
+  const M = m[j] + m[k];
+  if (!alive[i] || M <= 0) return -1;
+  const vr = len3(vx[k] - vx[j], vy[k] - vy[j], vz[k] - vz[j]);
+  if (0.5 * vr * vr >= G * M / r) return -1;
+  const c = a => (m[j] * a[j] + m[k] * a[k]) / M;
+  const d = len3(x[i] - c(x), y[i] - c(y), z[i] - c(z));
+  if (d < farAU) return -1;
+  const v = len3(vx[i] - c(vx), vy[i] - c(vy), vz[i] - c(vz));
+  return 0.5 * v * v > G * (M + m[i]) / d ? i : -1;
 }
