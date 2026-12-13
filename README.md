@@ -11,7 +11,7 @@ YouTube 頻道「[講科普](https://www.youtube.com/@講科普)」每一集的�
 | 集數 | 影片 | 模擬 |
 |---|---|---|
 | 第 1 集 | [太陽變成黑洞！地球會被吸進去嗎？](https://www.youtube.com/watch?v=iV4SUnONxTw) | [`ep01`](ep01)：可調黑洞質量、速度與視角 |
-| 第 2 集 | [三體可能存在嗎？](https://www.youtube.com/watch?v=uPNJHlIjXYw) | [`ep02`](ep02)：可調起點差距、隨機產生三體 |
+| 第 2 集 | [三體可能存在嗎？](https://www.youtube.com/watch?v=uPNJHlIjXYw) | [`ep02`](ep02)：可調起點差距、隨機產生三體；[`friends.html`](ep02/friends.html) 可以換成三個朋友的名字或照片（照片不會上傳） |
 | 第 3 集 | [癌症疫苗出現了嗎？](https://www.youtube.com/watch?v=Ur9frPvQuyw) | [`ep03`](ep03)：T 細胞辨識與免疫逃脫 |
 | 第 4 集 | [瘦瘦針會造成失明嗎？](https://www.youtube.com/watch?v=M4Ab5EXH1nk) | [`ep04`](ep04)：藥物濃度與體重平台 |
 | 第 5 集 | [超級細菌是怎麼出現的？](https://www.youtube.com/watch?v=ejBzMxeLtB4) | [`ep05`](ep05)：巨型培養盤 |
