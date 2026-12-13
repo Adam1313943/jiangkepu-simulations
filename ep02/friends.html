@@ -15,6 +15,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
 <style>
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -58,7 +59,7 @@ a { color: #9cc4ff; }
       <button class="btn" id="copy">複製連結，讓朋友看同一場</button>
       <button class="btn" id="again">重來一次，換個起點</button>
       <button class="btn" id="edit">換人</button>
-      <small>起點是隨機的，之後每一步都照牛頓重力計算，沒有事先安排誰出局。只挑 15 到 120 年內會分出結果的起點，才不用等太久。分享連結裡有三個名字，沒有照片。</small>
+      <small>起點是隨機的，之後每一步都照牛頓重力計算，沒有事先安排誰出局。只挑 15 到 120 年內會分出結果的起點，才不用等太久。分享連結裡有三個名字，沒有照片。網站只統計玩了幾次，不會記錄名字和照片。</small>
     </div>
   </section>
 </main>
@@ -223,8 +224,9 @@ function drawCard() {
 
 // ===== 流程 =====
 const link = () => PAGE + '#' + new URLSearchParams({ s: run.seed, a: nameOf(0), b: nameOf(1), c: nameOf(2) });
-function start(seed) {
+function start(seed, why) {
   cancelAnimationFrame(raf); run = findRun(seed); blob = null; cam = null;
+  window.simStat?.('friends_start', { why, photos: people.filter(p => p.img).length });   // 只記次數，不記名字
   $('setup').hidden = true; $('play').hidden = false; $('after').hidden = true; $('msg').textContent = ''; scrollTo(0, 0);
   const g = $('stage').getContext('2d'), { out, traj } = run, speed = out.t / clamp(out.t / 5, 10, 22), end = traj.t.at(-1); let t = 0, last = 0;
   const tick = now => {
@@ -234,20 +236,21 @@ function start(seed) {
   raf = requestAnimationFrame(tick);
 }
 function finish() {
+  window.simStat?.('friends_result', { type: run.out.type });
   drawCard(); $('after').hidden = false;
   $('stage').setAttribute('aria-label', result().join('，'));
   $('stage').toBlob(b => { blob = b; }, 'image/png');
 }
-$('go').onclick = () => { start(+seedIn || randSeed()); seedIn = 0; };
+$('go').onclick = () => { start(+seedIn || randSeed(), seedIn ? 'friend-link' : 'new'); seedIn = 0; };
 const sayIt = () => `${result()[0]}！換你試試 ${link()}`;
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText(sayIt()); $('msg').textContent = '複製好了，貼給朋友就行。'; } catch { prompt('複製這段文字', sayIt()); } };
-$('again').onclick = () => start(randSeed());
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(sayIt()); window.simStat?.('friends_share', { way: 'link' }); $('msg').textContent = '複製好了，貼給朋友就行。'; } catch { prompt('複製這段文字', sayIt()); } };
+$('again').onclick = () => start(randSeed(), 'again');
 $('edit').onclick = () => { $('play').hidden = true; $('setup').hidden = false; $('intro').textContent = '把三個人變成三顆星，放進同一個太空，看重力最後留下誰。'; };
 $('share').onclick = async () => {
   if (!blob) return;
   const file = new File([blob], 'three-body.png', { type: 'image/png' }), say = sayIt();
-  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text: say }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text: say }); window.simStat?.('friends_share', { way: 'app' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); window.simStat?.('friends_share', { way: 'download' }); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   try { await navigator.clipboard.writeText(say); $('msg').textContent = '圖片已下載，連結也複製好了，貼給朋友就行。'; } catch { $('msg').textContent = '圖片已下載。'; }
 };
 

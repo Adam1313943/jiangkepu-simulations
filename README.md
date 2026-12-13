@@ -50,6 +50,10 @@ python3 -m http.server 8000
 
 發現算錯或說法有問題，歡迎開 [Issue](https://github.com/Adam1313943/jiangkepu-simulations/issues) 告訴我。
 
+## 使用統計
+
+正式網站有匿名使用統計（[`shared/stats.js`](shared/stats.js)），記錄瀏覽、停留時間與遊玩次數，不用 Cookie，不記錄輸入的名字和照片。只在 sim.momosoft.one 運作，自己架設的版本不會送出資料。
+
 ## 授權
 
 - 程式碼：[GPL-3.0](LICENSE)。可以自由使用和修改；散布修改版時，也要用同樣的授權公開原始碼。
