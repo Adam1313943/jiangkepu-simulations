@@ -29,7 +29,9 @@ export function mount({ canvas, scenes, make, draw, ready }) {
   let idx = 0, st = null, t = 0, playing = true, acc = 0, last = performance.now();
   const ended = () => !st || t > st.end;
 
+  let loaded = false;   // 圖片載完之前不能操作
   function open(i, remember = true) {
+    if (!loaded) return;
     idx = (i + scenes.length) % scenes.length;
     st = make(scenes[idx][0]); t = 0; acc = 0; playing = true;
     chips.forEach((b, k) => b.classList.toggle('on', k === idx));
@@ -42,7 +44,7 @@ export function mount({ canvas, scenes, make, draw, ready }) {
     $('pPlay').textContent = ended() ? '▶ 再看一次' : playing ? '⏸ 暫停' : '▶ 播放';
     bar.style.width = st ? Math.min(100, t / st.end * 100) + '%' : 0;
   }
-  function toggle() { if (ended()) open(idx); else { playing = !playing; sync(); } }
+  function toggle() { if (!loaded) return; if (ended()) open(idx); else { playing = !playing; sync(); } }
 
   $('pPlay').onclick = toggle;
   canvas.onclick = toggle;
@@ -67,13 +69,16 @@ export function mount({ canvas, scenes, make, draw, ready }) {
     } else acc = 0;
     requestAnimationFrame(loop);
   }
+  $('pPlay').textContent = '載入中…';
   window.simPlayer = { scenes, open, make, draw, g };   // 主控台或測試用
   Promise.resolve(ready).then(() => {
+    loaded = true;
     const want = scenes.findIndex(([k]) => k === location.hash.slice(1));
     open(Math.max(0, want), false);
     last = performance.now();
     requestAnimationFrame(loop);
   }, err => {
+    $('pPlay').textContent = '載入失敗';
     ui.insertAdjacentHTML('afterbegin', '<p class="err">圖片載入失敗，請重新整理。若是直接打開檔案，請改用本機伺服器（見 README）。</p>');
     console.error(err);
   });
