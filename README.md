@@ -2,7 +2,7 @@
 
 YouTube 頻道「[講科普](https://www.youtube.com/@講科普)」每一集的模擬程式。全部是純網頁，不需要安裝，也不需要伺服器。
 
-**線上直接看：<https://adam1313943.github.io/jiangkepu-simulations/>**
+**線上直接看：<https://sim.momosoft.one/>**
 
 *Browser-based science simulations from a Traditional Chinese YouTube channel. Plain HTML and JavaScript, no build step.*
 
