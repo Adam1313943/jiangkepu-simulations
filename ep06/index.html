@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>基因剪刀是什麼？它是怎麼找到目標的呢？｜講科普互動模擬</title>
+<meta name="description" content="20 個字母的地址，怎麼在 30 億個字母裡找到唯一的位置，再把它剪開？">
+<link rel="stylesheet" href="../shared/site.css">
+</head>
+<body>
+<nav id="siteBar"><a href="../">← 所有模擬</a><span class="title">第 6 集｜基因剪刀是什麼？它是怎麼找到目標的呢？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep06">原始碼</a><a class="yt" href="https://www.youtube.com/watch?v=SOrbVjjtnH0">▶ 看影片</a></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>基因剪刀是什麼？它是怎麼找到目標的呢？</h1><p>20 個字母的地址，怎麼在 30 億個字母裡找到唯一的位置，再把它剪開？</p><p>示意模擬，用來幫助理解；大小、顏色與速度不代表真實比例。空白鍵暫停，左右鍵換段。</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀 =====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const MONO = '"SF Mono", "Menlo", "Consolas", monospace';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', RED = '#ff5a6e', MUTE = '#7d8aa6';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+const fmtInt = n => Math.round(n).toLocaleString('en-US');
+// DNA 四色（A 綠、T 紅、C 藍、G 黃）與字母
+const DNA_COL = ['#58e0a0', '#ff6b6b', '#6fa8ff', '#ffcc4d'];
+const DNA_CH = ['A', 'T', 'C', 'G'];
+
+// ===== 情境 =====
+const SCENES = {
+  teaser: () => ({ kind: 'teaser' }),
+  origin: () => ({ kind: 'card', card: 'origin' }),
+  address: () => ({ kind: 'address' }),
+  search: () => ({ kind: 'search' }),
+  offtarget: () => ({ kind: 'offtarget' }),
+  repair: () => ({ kind: 'repair' }),
+  basis: () => ({ kind: 'basis' }),
+  load: () => ({ kind: 'load' }),
+  zipper: () => ({ kind: 'zipper' }),
+  cut: () => ({ kind: 'cut' }),
+  flip: () => ({ kind: 'flip' }),
+  hemoglobin: () => ({ kind: 'card', card: 'hemoglobin' }),
+  process: () => ({ kind: 'card', card: 'process' }),
+  data: () => ({ kind: 'card', card: 'data' }),
+  baseedit: () => ({ kind: 'card', card: 'baseedit' }),
+  conclusion: () => ({ kind: 'card', card: 'conclusion' }),
+};
+
+// ===== 播放（與第 3~5 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+// 把「以 show 階段切換、階段內用真實秒數推進」對應回場景原本用的內部時間 t：
+// B 是各階段對應的 t 門檻（B[0]=0）；第 i 個 show 期間，t 從 B[i-1] 起算真實秒數，但不越過下一門檻。
+function phaseT(pl, B) {
+  const i = Math.max(1, Math.min(B.length, pl.show || 1));
+  const cap = i < B.length ? B[i] - 0.01 : Infinity;
+  return Math.min(cap, B[i - 1] + (pl.time - (pl.showT[i] ?? 0)));
+}
+
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true, font = FONT } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${font}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+const hash = i => { let t = Math.imul(i + 0x9E3779B9, 0x85EBCA6B); t ^= t >>> 13; t = Math.imul(t, 0xC2B2AE35); t ^= t >>> 16; return (t >>> 0) / 4294967296; };
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'teaser') drawTeaser(g, pl);
+  else if (d.kind === 'address') drawAddress(g, pl);
+  else if (d.kind === 'search') drawSearch(g, pl);
+  else if (d.kind === 'offtarget') drawOfftarget(g, pl);
+  else if (d.kind === 'repair') drawRepair(g, pl);
+  else if (d.kind === 'basis') drawBasis(g, pl);
+  else if (d.kind === 'load') drawLoad(g, pl);
+  else if (d.kind === 'zipper') drawZipper(g, pl);
+  else if (d.kind === 'cut') drawCut(g, pl);
+  else if (d.kind === 'flip') drawBaseEdit(g, pl);
+  else drawCard(g, pl, d.card);
+  if (pl.caption) text(g, pl.caption, 960, 1015, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (d.kind !== 'card') {
+    g.save(); g.font = `600 26px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText('示意模型・非真實比例', 1900, 40); g.restore();
+  }
+}
+
+// ===== 載入時先算好的資料 =====
+const COUNT_N = 8e6;                                  // 計數用隨機 DNA 長度（瀏覽器可快速跑完）
+const COUNT_DNA = M.randomDNA(COUNT_N, 42);
+const COUNT_TARGET = M.randomDNA(20, 7);
+const COUNT_HIST = M.matchLenHist(COUNT_DNA, COUNT_TARGET);
+const COUNT_KS = [6, 7, 8, 9, 10];
+const COUNT_ROWS = COUNT_KS.map(k => ({ k, meas: M.countPrefix(COUNT_HIST, k), exp: COUNT_N / 4 ** k }));
+const DEMO_DNA = M.randomDNA(400, 123);               // 字母捲動、閱讀框用
+const SEARCH_DNA = M.randomDNA(80, 48);               // 搜尋情境：PAM 在 7、15、22
+const OFF_ROWS = [0, 1, 2, 3, 4].map(d => ({ d, raw: M.expectedMismatch(20, d), filt: M.expectedMismatchAfterFilter(20, d) }));
+const REPAIR = M.repairCells(1000, 6);
+// 拉鍊配對（模擬 B 核心）：嚮導 RNA 是目標的互補股；某位點只要與目標一致就能扣上
+const ZIP_TARGET = M.randomDNA(20, 31);                 // 目標 protospacer（20 字母）
+const ZIP_GUIDE = ZIP_TARGET.map(b => b ^ 1);           // 嚮導 RNA＝互補（A-T、C-G，顯示時 T 寫成 U）
+const ZIP_SITES = (() => { const mut = i => { const s = ZIP_TARGET.slice(); s[i] ^= 2; return s; };
+  return { on: ZIP_TARGET.slice(), seed: mut(2), distal: mut(17) }; })();   // 完全吻合／種子區不合／遠端不合
+const GUIDE_A = ZIP_TARGET, GUIDE_B = M.randomDNA(20, 77);   // 可程式化：兩張不同通緝令
+const LOAD_DNA = M.randomDNA(42, 90);                        // 長鏈，示意兩個不同目標視窗
+const CUT_TOP = ZIP_TARGET;                                  // 剪斷：上股（下股為互補 b^1）
+const FLIP_DNA = (() => { const s = M.randomDNA(16, 55); s[7] = 2; return s; })();   // 鹼基編輯：第 7 個是 C（錯字）→ 改成 T
+
+// 畫一排 DNA 字母；col0 起始索引，n 個，x,y 左上，cw 每格寬
+function dnaRow(g, dna, start, n, x, y, cw, { size = 34, dim = 1, boxFrom = -1, boxTo = -1, hl = null } = {}) {
+  for (let i = 0; i < n; i++) {
+    const b = dna[(start + i) % dna.length];
+    const cx = x + i * cw;
+    text(g, DNA_CH[b], cx + cw / 2, y, { size, color: hl && hl(start + i) || `rgba(${DNA_COL[b].match(/\w\w/g).map(h=>parseInt(h,16)).join(',')},${dim})`, align: 'center', base: 'middle', weight: 800, font: MONO, shadow: false });
+  }
+  if (boxFrom >= 0) {
+    g.save(); g.strokeStyle = YELLOW; g.lineWidth = 4;
+    g.strokeRect(x + boxFrom * cw + 2, y - cw * 0.7, (boxTo - boxFrom) * cw - 4, cw * 1.4); g.restore();
+  }
+}
+
+// ===== 段落 0：預告 =====
+function drawTeaser(g, pl) {
+  bg(g, '#0a1020', '#04060c');
+  const scroll = Math.floor(pl.simT);
+  const cw = 46, cols = 40, rows = 16, x0 = 40, y0 = 90;
+  for (let r = 0; r < rows; r++) {
+    const start = scroll * 3 + r * 97;
+    const dim = r > 4 && r < 11 ? 0.25 : 0.5;
+    dnaRow(g, DEMO_DNA, start, cols, x0, y0 + r * 58, cw, { size: 30, dim });
+  }
+  // 中央遮罩與大字
+  g.save(); g.fillStyle = 'rgba(4,6,12,0.74)'; g.fillRect(0, 360, 1920, 360); g.restore();
+  text(g, '人類 DNA 約有', 960, 440, { size: 52, align: 'center', color: '#cfe0ff' });
+  text(g, '30 億個字母', 960, 530, { size: 104, align: 'center', weight: 900 });
+  if (pl.show >= 1) {
+    // 標出一段 20 字母
+    const bx = 540, by = 640, bw = 56;
+    g.save(); g.globalAlpha = appear(pl, 1);
+    g.fillStyle = 'rgba(10,16,32,0.95)'; g.fillRect(bx - 20, by - 44, 20 * bw + 40, 92);
+    dnaRow(g, COUNT_TARGET, 0, 20, bx, by, bw, { size: 40, boxFrom: 0, boxTo: 20 });
+    text(g, '只要一段 20 個字母的「地址」', 960, 730, { size: 40, align: 'center', color: YELLOW });
+    g.restore();
+  }
+}
+
+// ===== 段落 2：地址長度 vs 碰巧相同（模擬 A）=====
+function drawAddress(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  // k 由 simT 推進：每秒 +1 個字母，從 10 到 20
+  const k = Math.min(20, 10 + Math.floor(pl.simT + 1e-6));
+  const expected = M.DSTRAND / 4 ** k;
+  text(g, 'DNA 只有四種字母', 80, 110, { size: 44, color: '#cfe0ff' });
+  for (let b = 0; b < 4; b++) text(g, DNA_CH[b], 640 + b * 90, 110, { size: 56, color: DNA_COL[b], weight: 900, font: MONO });
+  // 地址
+  text(g, `地址長度：${k} 個字母`, 80, 240, { size: 52, weight: 900, color: YELLOW });
+  const bw = 52, ax = 80;
+  dnaRow(g, COUNT_TARGET, 0, k, ax, 320, bw, { size: 38, boxFrom: 0, boxTo: k });
+  // 碰巧相同的位置數
+  text(g, '在 30 億字母的兩股 DNA 裡，碰巧完全一樣的位置：', 80, 470, { size: 40, color: '#cfe0ff' });
+  const disp = expected >= 1 ? fmtInt(expected) : `每 ${fmtInt(1 / expected)} 套基因體才 1 個`;
+  text(g, disp, 80, 580, { size: expected >= 1 ? 110 : 64, weight: 900, color: expected < 1 ? GREEN : '#fff' });
+  // 里程碑
+  const notes = [[10, '約 6000 個'], [15, '約 6 個'], [20, '幾乎唯一']];
+  notes.forEach(([kk, s], i) => {
+    const on = k >= kk;
+    text(g, `${kk} 字母 → ${s}`, 1180, 330 + i * 70, { size: 38, color: on ? TEAL : MUTE, alpha: on ? 1 : 0.4 });
+  });
+  text(g, '每多 1 個字母，碰巧相同就少 4 倍', 1180, 240, { size: 38, color: ORANGE });
+  // show>=2：數出來 vs 算出來
+  if (pl.show >= 2) {
+    const a = appear(pl, 2);
+    g.save(); g.globalAlpha = a;
+    const px = 80, py = 720, pw = 1760, ph = 300;
+    g.fillStyle = 'rgba(10,18,34,0.9)'; g.fillRect(px, py, pw, ph);
+    text(g, '程式真的在隨機 DNA 裡數：「數出來」和「算出來」一致', px + 24, py + 50, { size: 36, color: '#cfe0ff' });
+    const maxV = COUNT_ROWS[0].meas, bx0 = px + 60, bw2 = 150, gap = 330, bh = 150, baseY = py + 250;
+    COUNT_ROWS.forEach((row, i) => {
+      const gx = bx0 + i * gap;
+      const hm = row.meas / maxV * bh, he = row.exp / maxV * bh;
+      g.fillStyle = TEAL; g.fillRect(gx, baseY - hm, bw2 * 0.44, hm);
+      g.fillStyle = ORANGE; g.fillRect(gx + bw2 * 0.52, baseY - he, bw2 * 0.44, he);
+      text(g, `前 ${row.k} 字`, gx + bw2 / 2, baseY + 40, { size: 30, align: 'center', color: '#cfe0ff' });
+      text(g, fmtInt(row.meas), gx + bw2 * 0.22, baseY - hm - 14, { size: 26, align: 'center', color: TEAL });
+      text(g, row.exp.toFixed(0), gx + bw2 * 0.74, baseY - he - 14, { size: 26, align: 'center', color: ORANGE });
+    });
+    text(g, '■ 數出來', px + pw - 360, py + 50, { size: 30, color: TEAL });
+    text(g, '■ 公式', px + pw - 190, py + 50, { size: 30, color: ORANGE });
+    g.restore();
+  }
+}
+
+// ===== 段落 3：PAM 搜尋與種子區比對（模擬 B）=====
+// 預先找出 DEMO_DNA 前段的 PAM 位置；Cas9 沿序列前進，遇 PAM 展開比對
+const SEARCH_WIN = 44;                                  // 畫面顯示的鹼基數
+const SEARCH_PAMS = M.pamSites(SEARCH_DNA, 0, SEARCH_WIN + 24);
+function drawSearch(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  const cw = 40, x0 = 60, y = 430;
+  // Cas9 目前位置（以鹼基為單位，隨 simT 前進，連續值讓移動平滑）
+  const pos = pl.simT;
+  const ci = Math.floor(pos + 0.001);
+  // 最接近的 PAM：停駐時浮點不會剛好落在整數，用鄰近判斷（0.45 格內算停在這個 PAM 上）
+  let nearPam = -1, nd = 1e9;
+  for (const p of SEARCH_PAMS) { const d = Math.abs(pos - p); if (d < nd) { nd = d; nearPam = p; } }
+  const atPam = nd < 0.45 && nearPam + 2 < SEARCH_WIN;
+  // DNA 兩股
+  dnaRow(g, SEARCH_DNA, 0, SEARCH_WIN, x0, y, cw, { size: 32, dim: 0.9 });
+  // 標出所有 PAM（NGG）
+  for (const p of SEARCH_PAMS) {
+    if (p + 2 >= SEARCH_WIN) continue;
+    g.save(); g.strokeStyle = p <= pos + 0.45 ? ORANGE : 'rgba(255,154,90,0.3)'; g.lineWidth = 3;
+    g.strokeRect(x0 + (p + 1) * cw + 2, y - 30, 2 * cw - 4, 60); g.restore();
+  }
+  text(g, 'NGG 記號', x0, y + 90, { size: 28, color: ORANGE });
+  // Cas9 圖示（停在 PAM 時貼齊該 PAM，移動時用連續位置）
+  const cx = x0 + ((atPam ? nearPam : pos) + 0.5) * cw;
+  g.save();
+  g.fillStyle = atPam ? TEAL : 'rgba(111,168,255,0.85)';
+  g.beginPath(); g.ellipse(cx, y - 120, atPam ? 70 : 46, atPam ? 54 : 40, 0, 0, 6.2832); g.fill();
+  text(g, 'Cas9', cx, y - 120, { size: 26, align: 'center', base: 'middle', color: '#06121f', shadow: false });
+  g.restore();
+  // 計數
+  const checked = ci + 1;
+  const opened = SEARCH_PAMS.filter(p => p <= pos + 0.45).length;
+  text(g, `檢查過的位置：${checked}`, 60, 110, { size: 40, color: '#cfe0ff' });
+  text(g, `展開比對（遇到記號）：${opened}`, 60, 170, { size: 40, color: TEAL });
+  text(g, '平均每 16 個位置，才有一個記號', 60, 230, { size: 34, color: MUTE });
+  // 遇到 PAM：展開比對泡泡（種子區）
+  if (atPam && pl.show >= 1) {
+    const prot = nearPam + 3;                             // protospacer 緊鄰 PAM
+    const panelY = 640;
+    g.save(); g.fillStyle = 'rgba(10,20,36,0.95)'; g.fillRect(60, panelY, 1800, 300);
+    text(g, '展開！從記號端開始，一個一個比對：', 90, panelY + 50, { size: 34, color: TEAL });
+    const n = 16, bw = 94, bx = 90;
+    // 示意：拿目標去比對這裡的序列，製造一個在第 s 個字母的錯配
+    const prog = clamp((0.45 - nd) / 0.3);                  // 越貼近 PAM 展開越完整
+    const mism = 3 + (nearPam % 4);                         // 第幾個字母開始不合（示意）
+    for (let j = 0; j < n; j++) {
+      const lit = j < prog * n;
+      let col = 'rgba(120,138,166,0.4)';
+      if (lit) col = j < mism ? GREEN : (j === mism ? RED : 'rgba(120,138,166,0.3)');
+      text(g, DNA_CH[SEARCH_DNA[(prot + j) % SEARCH_DNA.length]], bx + j * bw + bw / 2, panelY + 150, { size: 46, align: 'center', color: col, weight: 800, font: MONO });
+      if (lit && j === mism) text(g, '✗', bx + j * bw + bw / 2, panelY + 220, { size: 44, align: 'center', color: RED });
+      if (lit && j < mism) text(g, '✓', bx + j * bw + bw / 2, panelY + 220, { size: 32, align: 'center', color: GREEN });
+    }
+    text(g, '靠近記號的字母一對不上 → 立刻放手', 90, panelY + 280, { size: 32, color: MUTE });
+    g.restore();
+  }
+}
+
+// ===== 段落 4.5：脫靶（模擬 A 延伸）=====
+function drawOfftarget(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  text(g, '身體裡和地址「差幾個字母」的位置有多少？', 80, 110, { size: 46, weight: 900, color: '#fff' });
+  text(g, '（20 字母地址；數字為整套基因體的期望個數）', 80, 165, { size: 32, color: MUTE });
+  const bx0 = 220, gap = 330, baseY = 820, maxLogV = Math.log10(OFF_ROWS[4].raw + 1);
+  const barH = v => Math.max(3, Math.log10(v + 1) / maxLogV * 560);
+  OFF_ROWS.forEach((row, i) => {
+    const gx = bx0 + i * gap;
+    // 只看序列相似（show>=1）
+    if (pl.show >= 1) {
+      const a = appear(pl, 1, 0.3), h = barH(row.raw) * a;
+      g.fillStyle = RED; g.fillRect(gx, baseY - h, 110, h);
+      text(g, row.raw < 1 ? row.raw.toFixed(2) : fmtInt(row.raw), gx + 55, baseY - h - 16, { size: 30, align: 'center', color: RED, alpha: a });
+    }
+    // 加兩道關卡（show>=2）
+    if (pl.show >= 2) {
+      const a = appear(pl, 2, 0.3), h = barH(row.filt) * a;
+      g.fillStyle = GREEN; g.fillRect(gx + 130, baseY - h, 110, h);
+      text(g, row.filt < 1 ? row.filt.toFixed(2) : fmtInt(row.filt), gx + 185, baseY - h - 16, { size: 30, align: 'center', color: GREEN, alpha: a });
+    }
+    text(g, `差 ${row.d} 個`, gx + 120, baseY + 46, { size: 36, align: 'center', color: '#cfe0ff' });
+  });
+  g.strokeStyle = 'rgba(255,255,255,0.2)'; g.lineWidth = 2; g.beginPath(); g.moveTo(bx0 - 40, baseY); g.lineTo(1760, baseY); g.stroke();
+  if (pl.show >= 1) text(g, '■ 只看序列相似', 1380, 150, { size: 34, color: RED });
+  if (pl.show >= 2) text(g, '■ 加上記號＋種子區', 1380, 200, { size: 34, color: GREEN });
+  if (pl.show >= 3) text(g, '兩道關卡擋掉大部分，剩下的才需要小心檢查', 80, 950, { size: 40, color: YELLOW });
+}
+
+// ===== 段落 4：切口修補與閱讀框（模擬 C）=====
+function drawRepair(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  // 上：閱讀框示意（三個字母一組）
+  text(g, '細胞三個字母一組讀基因', 80, 110, { size: 44, color: '#cfe0ff' });
+  const cw = 58, x0 = 80, y = 230, seq = DEMO_DNA, cut = 9, ins = 2; // 在第 cut 個後插入 ins 個
+  for (let i = 0; i < 24; i++) {
+    const shifted = i >= cut && pl.show >= 1;
+    const codon = Math.floor((shifted ? i + ins : i) / 3);
+    const inFrame = !shifted;
+    const col = shifted ? 'rgba(120,138,166,0.5)' : (codon % 2 ? '#8fd0ff' : '#c9e6ff');
+    const cx = x0 + i * cw + (i >= cut && pl.show >= 1 ? ins * cw : 0);
+    text(g, DNA_CH[seq[i]], cx + cw / 2, y, { size: 46, align: 'center', color: col, weight: 800, font: MONO });
+    if (i % 3 === 0 && !shifted) { g.strokeStyle = 'rgba(255,255,255,0.15)'; g.lineWidth = 2; g.strokeRect(cx, y - 40, cw * 3, 80); }
+  }
+  if (pl.show >= 1) {
+    for (let k = 0; k < ins; k++) text(g, DNA_CH[hash(k * 7) * 4 | 0], x0 + (cut + k) * cw + cw / 2, y, { size: 46, align: 'center', color: RED, weight: 900, font: MONO });
+    text(g, '↑ 多出 2 個字母，不是 3 的倍數 → 後面全部錯位', x0, y + 90, { size: 36, color: RED });
+  }
+  // 下：1000 個細胞
+  if (pl.show >= 2) {
+    const a = appear(pl, 2);
+    g.save(); g.globalAlpha = a;
+    const gx = 80, gy = 440, cols = 50, cs = 30;
+    for (let i = 0; i < 1000; i++) {
+      const c = REPAIR.cells[i], col = i % cols, row = Math.floor(i / cols);
+      g.fillStyle = c.frameshift ? ORANGE : 'rgba(90,100,120,0.55)';
+      g.fillRect(gx + col * cs, gy + row * cs, cs - 4, cs - 4);
+    }
+    text(g, `1000 個細胞：約 ${(REPAIR.frac * 100).toFixed(0)}% 這個基因失去作用`, gx, gy + 20 * cs + 60, { size: 44, weight: 900, color: '#fff' });
+    text(g, '■ 失去作用', gx + 760, gy + 20 * cs + 60, { size: 32, color: ORANGE });
+    text(g, '■ 沒變', gx + 980, gy + 20 * cs + 60, { size: 32, color: 'rgba(140,150,170,0.9)' });
+    g.restore();
+  }
+}
+
+// ===== 段落 4 核心：拉鍊配對（怎麼「認出」目標）=====
+const ZIP_CASES = [
+  { key: 'on',     mm: -1, head: '狀況一：完全吻合', dur: 9 },
+  { key: 'seed',   mm: 2,  head: '狀況二：靠近記號就有一個對不上', dur: 6 },
+  { key: 'distal', mm: 17, head: '狀況三：離記號很遠才有一個對不上', dur: 8.5 },
+];
+const ZIP_RATE = 4;       // 每秒扣上幾個字母
+const ZIP_INTRO = 1.2;    // 開場（拉開、嚮導就位）
+function drawZipper(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  // 狀況由 show 階段切換（show 1/2/3 → 完全吻合／種子區不合／遠端不合）；各自動畫以該階段觸發後的時間推進
+  const s = Math.max(1, Math.min(ZIP_CASES.length, pl.show || 1)), idx = s - 1;
+  const C = ZIP_CASES[idx], lt = Math.max(0, pl.time - (pl.showT[s] || 0)), site = ZIP_SITES[C.key];
+  const maxZip = C.mm < 0 ? 20 : C.mm, zipDur = maxZip / ZIP_RATE;
+  const zipElapsed = Math.max(0, lt - ZIP_INTRO);
+  const closed = Math.min(maxZip, Math.floor(zipElapsed * ZIP_RATE + 1e-6));
+  const afterZip = zipElapsed - zipDur;
+  const atMism = C.mm >= 0 && afterZip > 0;
+  const locked = C.mm < 0 && afterZip > 0.3;
+  const open = (C.mm >= 0 && afterZip > 1.0) ? smooth(clamp((afterZip - 1.0) / 0.7)) : 0;
+  const intro = lt < ZIP_INTRO;
+
+  const N = 20, x0 = 430, cw = 64, guideY = 470, dnaY = 660, midY = (guideY + dnaY) / 2, yHover = 390;
+
+  text(g, C.head, 960, 95, { size: 50, align: 'center', weight: 900, color: '#fff' });
+  text(g, '配對規則：A–T、C–G（RNA 的 T 寫成 U）；從記號端開始，一節一節扣', 960, 155, { size: 30, align: 'center', color: MUTE });
+
+  // 種子區底色與記號
+  g.save(); g.fillStyle = 'rgba(63,224,208,0.09)'; g.fillRect(x0 - 6, guideY - 70, 8 * cw, dnaY - guideY + 150); g.restore();
+  text(g, '種子區（靠記號這側，最嚴格）', x0 - 6 + 4 * cw, guideY - 95, { size: 26, align: 'center', color: 'rgba(63,224,208,0.85)' });
+  g.save(); g.fillStyle = 'rgba(255,154,90,0.18)'; g.strokeStyle = ORANGE; g.lineWidth = 3;
+  g.fillRect(x0 - 180, dnaY - 42, 150, 84); g.strokeRect(x0 - 180, dnaY - 42, 150, 84); g.restore();
+  text(g, 'NGG', x0 - 105, dnaY - 8, { size: 32, align: 'center', base: 'middle', color: ORANGE, weight: 800, font: MONO });
+  text(g, '記號', x0 - 105, dnaY + 22, { size: 22, align: 'center', base: 'middle', color: ORANGE });
+
+  text(g, '嚮導 RNA', 60, guideY - 8, { size: 32, color: TEAL, weight: 800 });
+  text(g, '20 字母通緝令', 60, guideY + 30, { size: 23, color: 'rgba(63,224,208,0.7)' });
+  text(g, '你的 DNA', 60, dnaY + 4, { size: 32, color: '#cfe0ff', weight: 800 });
+
+  for (let i = 0; i < N; i++) {
+    const cx = x0 + i * cw + cw / 2;
+    const wasPaired = i < closed;                                   // 曾經扣上
+    const isCur = !intro && i === closed && closed < maxZip && !atMism;
+    const isMism = i === C.mm && atMism;
+    const descended = wasPaired || isCur || isMism;
+    let gy = descended ? guideY : yHover, ga = descended ? 1 : 0.4;
+    if (open > 0) { gy -= open * 130; ga *= 1 - open * 0.7; }        // 放手：嚮導整排抬起、淡出
+    const gb = ZIP_GUIDE[i], gch = gb === 1 ? 'U' : DNA_CH[gb], db = site[i];
+    text(g, gch, cx, gy, { size: 44, align: 'center', base: 'middle', color: DNA_COL[gb], weight: 800, font: MONO, alpha: ga, shadow: false });
+    text(g, DNA_CH[db], cx, dnaY, { size: 44, align: 'center', base: 'middle', color: DNA_COL[db], weight: 800, font: MONO, shadow: false });
+    const lmid = (gy + dnaY) / 2;
+    if (wasPaired) {
+      const la = 1 - open;                                          // 綠色連結隨放手淡出
+      if (la > 0.03) {
+        g.save(); g.globalAlpha = la; g.strokeStyle = 'rgba(88,224,160,0.5)'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(cx, gy + 26); g.lineTo(cx, dnaY - 26); g.stroke();
+        g.fillStyle = GREEN; g.beginPath(); g.arc(cx, lmid, 9, 0, 6.2832); g.fill(); g.restore();
+      }
+    } else if (isCur) {
+      const pulse = 0.5 + 0.5 * Math.sin(pl.time * 10);
+      g.save(); g.globalAlpha = 0.4 + 0.4 * pulse; g.strokeStyle = YELLOW; g.lineWidth = 3;
+      g.beginPath(); g.arc(cx, midY, 14, 0, 6.2832); g.stroke(); g.restore();
+    } else if (isMism) {
+      g.save();
+      if (open < 0.05) { g.strokeStyle = RED; g.lineWidth = 4; g.beginPath(); g.moveTo(cx, gy + 22); g.lineTo(cx, dnaY - 22); g.stroke(); }
+      text(g, '✗', cx, lmid, { size: 46, align: 'center', base: 'middle', color: RED, weight: 900, alpha: 1 - open * 0.6 });
+      g.restore();
+    }
+  }
+
+  if (locked) {
+    g.save(); g.globalAlpha = smooth(clamp((afterZip - 0.3) / 0.6)) * 0.9;
+    g.strokeStyle = GREEN; g.lineWidth = 6; g.strokeRect(x0 - 20, guideY - 60, N * cw + 40, dnaY - guideY + 120); g.restore();
+  }
+  if (open > 0.5) text(g, '↑ 放手，再沿著 DNA 去找下一個記號', 960, guideY - open * 130 - 40,
+    { size: 32, align: 'center', color: 'rgba(255,255,255,0.65)', alpha: clamp((open - 0.5) / 0.3) });
+
+  let cap = '', cc = YELLOW;
+  if (intro) { cap = '停在記號處，把 DNA 拉開，嚮導 RNA 準備配對'; cc = '#cfe0ff'; }
+  else if (C.mm < 0) { cap = locked ? '20 個字母全部咬合 → 鎖定，下一步就是喀擦剪斷' : '一節一節扣上：A 配 T、C 配 G'; if (locked) cc = GREEN; }
+  else if (C.mm === 2) { const o = open > 0.3; cap = o ? '第 3 個就對不上 → 整把放手，連後面都不試（最省時間）' : '從記號這端開始，一個一個試…'; if (o) cc = RED; }
+  else { const o = open > 0.3; cap = o ? '前面全中，偶爾還是咬住 → 這就是「脫靶」，也是為什麼種子區最關鍵' : '前面一路扣上…'; if (o) cc = ORANGE; }
+  if (C.mm < 0 && !intro) text(g, '每扣上一節＝氫鍵卡進位置（A–T 兩條、G–C 三條）；弱而可逆，才能試了就放手',
+    960, 928, { size: 30, align: 'center', color: 'rgba(63,224,208,0.85)' });
+  text(g, cap, 960, 1000, { size: 44, align: 'center', color: cc, weight: 700 });
+}
+
+// ===== 新增機制場景：分子基礎、裝載、剪斷、鹼基編輯 =====
+// 畫一個鹼基分子：嘌呤（big＝雙環、較大）／嘧啶（單環、較小）
+function drawBaseMol(g, cx, cy, base, big) {
+  const col = DNA_COL[base];
+  const hex = (dx, r) => { g.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const x = cx + dx + r * Math.cos(a), y = cy + r * Math.sin(a); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath(); };
+  g.save();
+  g.globalAlpha *= 0.15; g.fillStyle = col; hex(0, 44); g.fill(); if (big) { hex(50, 44); g.fill(); }
+  g.restore();
+  g.save(); g.strokeStyle = col; g.lineWidth = 4; hex(0, 44); g.stroke(); if (big) { hex(50, 44); g.stroke(); } g.restore();
+  text(g, DNA_CH[base], cx + (big ? 25 : 0), cy, { size: 38, align: 'center', base: 'middle', color: col, weight: 900, font: MONO, shadow: false });
+}
+
+// 段落：字母是什麼（分子）＋ 配對是什麼（氫鍵）
+function drawBasis(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  const t = phaseT(pl, [0, 5.5, 11.5]);   // show 1 骨架/字母、2 四種鹼基形狀、3 氫鍵配對
+  text(g, 'DNA 的「字母」到底是什麼？配對又是什麼？', 960, 95, { size: 48, align: 'center', weight: 900, color: '#fff' });
+  if (t < 5.5) {
+    // 階段 1：骨架都一樣，變的是中間的鹼基
+    const cx = 960, topY = 250, n = 6, gap = 108, lx = cx - 230, rx = cx + 230;
+    g.save(); g.strokeStyle = 'rgba(180,195,225,0.85)'; g.lineWidth = 16; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(lx, topY); g.lineTo(lx, topY + n * gap); g.stroke();
+    g.beginPath(); g.moveTo(rx, topY); g.lineTo(rx, topY + n * gap); g.stroke(); g.restore();
+    const seq = [0, 3, 2, 1, 3, 0];
+    for (let i = 0; i < n; i++) {
+      const y = topY + i * gap + 54, lb = seq[i], rb = lb ^ 1;
+      g.save(); g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 4; g.beginPath(); g.moveTo(lx + 10, y); g.lineTo(rx - 10, y); g.stroke(); g.restore();
+      text(g, DNA_CH[lb], cx - 95, y, { size: 40, align: 'center', base: 'middle', color: DNA_COL[lb], weight: 900, font: MONO, shadow: false });
+      text(g, DNA_CH[rb], cx + 95, y, { size: 40, align: 'center', base: 'middle', color: DNA_COL[rb], weight: 900, font: MONO, shadow: false });
+    }
+    text(g, '兩側：糖–磷酸「骨架」，每一節都一樣', cx, topY - 40, { size: 32, align: 'center', color: 'rgba(180,195,225,0.95)', alpha: clamp((t - 0.8) / 0.6) });
+    text(g, '中間：鹼基，才是會變的「字母」', cx, topY + n * gap + 90, { size: 36, align: 'center', color: YELLOW, weight: 800, alpha: clamp((t - 2.4) / 0.6) });
+  } else if (t < 11.5) {
+    // 階段 2：四種鹼基分子、兩種形狀
+    const lt = t - 5.5, y = 470;
+    g.save(); g.globalAlpha = clamp(lt / 0.6);
+    text(g, '嘌呤（雙環、較大）', 600, 300, { size: 34, align: 'center', color: '#cfe0ff' });
+    drawBaseMol(g, 470, y, 0, true); drawBaseMol(g, 720, y, 3, true);   // A、G
+    text(g, '嘧啶（單環、較小）', 1340, 300, { size: 34, align: 'center', color: '#cfe0ff' });
+    drawBaseMol(g, 1260, y, 2, false); drawBaseMol(g, 1460, y, 1, false); // C、T
+    g.restore();
+    text(g, '四個字母 = 四種不同的鹼基分子', 960, 700, { size: 42, align: 'center', color: YELLOW, weight: 800, alpha: clamp((lt - 1.6) / 0.6) });
+    text(g, '為什麼剛好 4 個？因為這 4 個分子形狀與氫鍵剛好兩兩互補、又穩定（不是非 4 不可）', 960, 770, { size: 30, align: 'center', color: MUTE, alpha: clamp((lt - 3) / 0.6) });
+  } else {
+    // 階段 3：配對＝氫鍵
+    const lt = t - 11.5;
+    const pairs = [{ cy: 360, big: 0, small: 1, nb: 2, name: 'A – T：2 條氫鍵' }, { cy: 600, big: 3, small: 2, nb: 3, name: 'G – C：3 條氫鍵' }];
+    pairs.forEach((p, idx) => {
+      const a = clamp((lt - idx * 1.3) / 0.6); if (a <= 0) return;
+      g.save(); g.globalAlpha = a;
+      const xB = 770, xS = 1150;
+      drawBaseMol(g, xB, p.cy, p.big, true); drawBaseMol(g, xS, p.cy, p.small, false);
+      g.strokeStyle = '#ffffff'; g.lineWidth = 4; g.setLineDash([12, 9]);
+      for (let k = 0; k < p.nb; k++) { const yy = p.cy - (p.nb - 1) * 9 + k * 18; g.beginPath(); g.moveTo(xB + 98, yy); g.lineTo(xS - 46, yy); g.stroke(); }
+      g.setLineDash([]); text(g, p.name, 1470, p.cy, { size: 36, align: 'left', base: 'middle', color: YELLOW, weight: 800 });
+      g.restore();
+    });
+    text(g, '配對＝氫鍵：很弱、可逆 → 所以剛剛拉鍊能「試了對不上就放手」', 960, 900, { size: 40, align: 'center', color: TEAL, weight: 700, alpha: clamp((lt - 2.8) / 0.6) });
+  }
+}
+
+// 段落：把嚮導 RNA 裝進 Cas9（可程式化）
+function drawLoad(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  const t = phaseT(pl, [0, 3, 6, 10]);   // show 1 空白、2 裝上嚮導、3 連到目標、4 換通緝令
+  text(g, '怎麼「告訴」剪刀要剪哪裡？', 960, 95, { size: 50, align: 'center', weight: 900, color: '#fff' });
+  const casX = 960, casY = 380, casW = 420, casH = 240;
+  g.save(); g.fillStyle = 'rgba(63,224,208,0.10)'; g.strokeStyle = TEAL; g.lineWidth = 4;
+  g.beginPath(); g.roundRect(casX - casW / 2, casY - casH / 2, casW, casH, 46); g.fill(); g.stroke();
+  text(g, 'Cas9 蛋白', casX, casY - casH / 2 + 40, { size: 32, align: 'center', color: TEAL, weight: 800 });
+  g.strokeStyle = 'rgba(63,224,208,0.55)'; g.lineWidth = 7; g.lineCap = 'round';
+  const by = casY + casH / 2 + 4;
+  g.beginPath(); g.moveTo(casX - 46, by + 48); g.lineTo(casX, by); g.moveTo(casX + 46, by + 48); g.lineTo(casX, by); g.stroke();
+  g.beginPath(); g.arc(casX - 46, by + 60, 13, 0, 6.2832); g.moveTo(casX + 59, by + 60); g.arc(casX + 46, by + 60, 13, 0, 6.2832); g.stroke();
+  g.restore();
+  const slotW = 320, slotH = 76, slotY = casY + 6;
+  g.save(); g.strokeStyle = 'rgba(255,255,255,0.3)'; g.setLineDash([9, 9]); g.lineWidth = 2;
+  g.beginPath(); g.roundRect(casX - slotW / 2, slotY - slotH / 2, slotW, slotH, 12); g.stroke(); g.restore();
+  const swapped = t > 10, guide = swapped ? GUIDE_B : GUIDE_A, col = swapped ? ORANGE : YELLOW, label = swapped ? '通緝令 B' : '通緝令 A';
+  if (t < 3) {
+    text(g, '?', casX, slotY, { size: 64, align: 'center', base: 'middle', color: MUTE, weight: 900 });
+  } else {
+    const load = swapped ? clamp((t - 10.3) / 1.2) : clamp((t - 3) / 1.3);
+    const bw = 8 * 34 + 150, gx = lerp(1680, casX, smooth(load));
+    g.save(); g.fillStyle = 'rgba(16,26,46,0.96)'; g.strokeStyle = col; g.lineWidth = 3;
+    g.beginPath(); g.roundRect(gx - bw / 2, slotY - slotH / 2 + 2, bw, slotH - 4, 10); g.fill(); g.stroke();
+    text(g, '嚮導 RNA', gx - bw / 2 + 16, slotY - 8, { size: 22, align: 'left', base: 'middle', color: col, weight: 800 });
+    text(g, label, gx - bw / 2 + 16, slotY + 18, { size: 20, align: 'left', base: 'middle', color: 'rgba(255,255,255,0.6)' });
+    for (let i = 0; i < 7; i++) { const b = guide[i]; text(g, b === 1 ? 'U' : DNA_CH[b], gx - bw / 2 + 150 + i * 34 + 17, slotY, { size: 28, align: 'center', base: 'middle', color: DNA_COL[b], weight: 800, font: MONO, shadow: false }); }
+    text(g, '…', gx + bw / 2 - 26, slotY, { size: 28, align: 'center', base: 'middle', color: '#fff' });
+    g.restore();
+  }
+  if (t > 6) {
+    const a = clamp((t - 6) / 0.8), dnaY = 820, dx0 = 160, dcw = 38;
+    g.save(); g.globalAlpha = a;
+    for (let i = 0; i < LOAD_DNA.length; i++) text(g, DNA_CH[LOAD_DNA[i]], dx0 + i * dcw + dcw / 2, dnaY, { size: 26, align: 'center', base: 'middle', color: 'rgba(140,160,190,0.7)', weight: 700, font: MONO, shadow: false });
+    const win = swapped ? 26 : 6, wlen = 8, wx = dx0 + win * dcw;
+    g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.roundRect(wx - 4, dnaY - 34, wlen * dcw + 8, 68, 8); g.stroke();
+    text(g, swapped ? 'B 的目標' : 'A 的目標', wx + wlen * dcw / 2, dnaY + 66, { size: 26, align: 'center', color: col, weight: 800 });
+    g.strokeStyle = swapped ? 'rgba(255,154,90,0.5)' : 'rgba(255,204,77,0.5)'; g.setLineDash([6, 6]); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(casX, casY + casH / 2 + 74); g.lineTo(wx + wlen * dcw / 2, dnaY - 40); g.stroke();
+    g.restore();
+  }
+  let cap = '', cc = '#cfe0ff';
+  if (t < 3) { cap = '空白的剪刀：Cas9 自己還不知道要剪哪'; }
+  else if (t < 6) { cap = '裝上一段 20 字母的嚮導 RNA（通緝令），它才有了目標'; cc = YELLOW; }
+  else if (t < 10) { cap = '於是這把剪刀，只認這 20 個字母的位置'; cc = TEAL; }
+  else { cap = '換一張通緝令 = 換一個目標：同一把剪刀，想剪哪就設定哪 —— 這就是「可程式化」'; cc = ORANGE; }
+  text(g, cap, 960, 980, { size: 40, align: 'center', color: cc, weight: 700 });
+}
+
+// 剪刀圖示（close：0 開、1 合）
+function drawScissors(g, x, y, close) {
+  const A = lerp(0.6, 0.12, close), L = 180, HL = 60;
+  g.save(); g.strokeStyle = '#d8def0'; g.lineWidth = 9; g.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    const ex = x + s * Math.sin(A) * L, ey = y + Math.cos(A) * L, hx = x - s * Math.sin(A) * HL, hy = y - Math.cos(A) * HL;
+    g.beginPath(); g.moveTo(hx, hy); g.lineTo(x, y); g.lineTo(ex, ey); g.stroke();
+    g.beginPath(); g.arc(hx, hy, 15, 0, 6.2832); g.stroke();
+  }
+  g.fillStyle = '#d8def0'; g.beginPath(); g.arc(x, y, 7, 0, 6.2832); g.fill(); g.restore();
+}
+
+// 段落：真正那一剪（雙股斷口）
+function drawCut(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  const t = phaseT(pl, [0, 3, 4.4]);   // show 1 鎖定、2 刀刃靠近閉合、3 剪斷＋斷口
+  text(g, '20 個字母都對上，接下來怎麼剪？', 960, 95, { size: 50, align: 'center', weight: 900, color: '#fff' });
+  const N = 16, cw = 76, x0 = 440, topY = 440, botY = 600, midY = (topY + botY) / 2, cutIdx = 3, cutX = x0 + cutIdx * cw;
+  const close = clamp((t - 3) / 1.4), cutDone = t > 4.6, gap = cutDone ? smooth(clamp((t - 4.8) / 1.8)) * 170 : 0;
+  g.save(); g.fillStyle = 'rgba(255,154,90,0.18)'; g.strokeStyle = ORANGE; g.lineWidth = 3;
+  g.beginPath(); g.roundRect(x0 - 180, midY - 46, 140, 92, 10); g.fill(); g.stroke();
+  text(g, 'NGG', x0 - 110, midY - 6, { size: 30, align: 'center', base: 'middle', color: ORANGE, weight: 800, font: MONO });
+  text(g, '記號', x0 - 110, midY + 24, { size: 22, align: 'center', base: 'middle', color: ORANGE }); g.restore();
+  for (let i = 0; i < N; i++) {
+    const shift = i >= cutIdx ? gap : 0, cx = x0 + i * cw + cw / 2 + shift, tb = CUT_TOP[i], bb = tb ^ 1;
+    text(g, DNA_CH[tb], cx, topY, { size: 44, align: 'center', base: 'middle', color: DNA_COL[tb], weight: 800, font: MONO, shadow: false });
+    text(g, DNA_CH[bb], cx, botY, { size: 44, align: 'center', base: 'middle', color: DNA_COL[bb], weight: 800, font: MONO, shadow: false });
+    g.save(); g.strokeStyle = 'rgba(88,224,160,0.45)'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, topY + 26); g.lineTo(cx, botY - 26); g.stroke(); g.restore();
+  }
+  if (t < 4.6) { g.save(); g.globalAlpha = 0.8; g.strokeStyle = GREEN; g.lineWidth = 5; g.beginPath(); g.roundRect(x0 - 16, topY - 50, N * cw + 32, botY - topY + 100, 14); g.stroke(); g.restore(); }
+  drawScissors(g, cutX, topY - 150, close);
+  if (t > 4.4 && t < 5.0) { g.save(); g.globalAlpha = (5.0 - t) / 0.6; g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(cutX, topY - 60); g.lineTo(cutX, botY + 60); g.stroke(); g.restore(); }
+  if (gap > 40) text(g, '斷口', cutX + gap / 2, botY + 96, { size: 34, align: 'center', color: YELLOW, weight: 800 });
+  let cap = '', cc = '#cfe0ff';
+  if (t < 3) { cap = '剛剛 20 個字母全部咬合，雙股被牢牢鎖定'; cc = GREEN; }
+  else if (t < 4.8) { cap = 'Cas9 的兩片刀刃，在固定位置把兩股一起剪斷'; cc = YELLOW; }
+  else { cap = '留下一個「斷口」（double-strand break）→ 交給細胞自己修補'; cc = ORANGE; }
+  text(g, cap, 960, 980, { size: 42, align: 'center', color: cc, weight: 700 });
+}
+
+// 六邊形路徑（嘧啶單環）
+function hexPath(g, cx, cy, r) { g.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath(); }
+
+// 段落：鹼基編輯（不切斷雙股；原理＝脫氨反應）
+function drawBaseEdit(g, pl) {
+  bg(g, '#0b1424', '#05070e');
+  const t = phaseT(pl, [0, 3, 6.8, 13.5]);   // show 1 錯字、2 編輯器就位、3 脫氨特寫、4 定案
+  text(g, '不切斷雙股，怎麼改掉一個字母？', 960, 95, { size: 50, align: 'center', weight: 900, color: '#fff' });
+  const N = 16, cw = 80, x0 = 300, y = 780, tgt = 7, winA = 4, winB = 11;
+  const dock = clamp((t - 3) / 1.2);
+  const deam = clamp((t - 7) / 2.2);          // 脫氨進行度（階段 3）
+  const flipped = t > 13.5;                    // 字母定案（階段 4）
+  // 下方 DNA 鏈
+  g.save(); g.fillStyle = 'rgba(63,224,208,0.08)'; g.beginPath(); g.roundRect(x0 + winA * cw - 6, y - 60, (winB - winA + 1) * cw + 12, 120, 12); g.fill(); g.restore();
+  text(g, '找到的定點', x0 + (winA + (winB - winA) / 2) * cw + cw / 2, y - 82, { size: 26, align: 'center', color: 'rgba(63,224,208,0.85)' });
+  for (let i = 0; i < N; i++) {
+    const cx = x0 + i * cw + cw / 2; let b = FLIP_DNA[i]; if (i === tgt && flipped) b = 1;
+    const isTgt = i === tgt, colr = isTgt ? (flipped ? GREEN : RED) : DNA_COL[b];
+    text(g, DNA_CH[b], cx, y, { size: 48, align: 'center', base: 'middle', color: colr, weight: 800, font: MONO, shadow: false });
+    if (isTgt) {
+      g.save(); g.strokeStyle = colr; g.lineWidth = 3; g.beginPath(); g.roundRect(cx - cw / 2 + 8, y - 42, cw - 16, 84, 8); g.stroke(); g.restore();
+      text(g, flipped ? '改好' : '錯字', cx, y + 76, { size: 28, align: 'center', color: colr, weight: 800 });
+    }
+  }
+  const tgtX = x0 + tgt * cw + cw / 2;
+  if (t >= 3 && t < 6.8) {
+    // 階段 2：編輯器就位（不切斷雙股）
+    const edY = lerp(250, 380, smooth(dock));
+    g.save(); g.globalAlpha = clamp((t - 2.8) / 0.6);
+    g.fillStyle = 'rgba(111,168,255,0.12)'; g.strokeStyle = BLUE; g.lineWidth = 4; g.beginPath(); g.roundRect(tgtX - 180, edY - 72, 360, 124, 24); g.fill(); g.stroke();
+    text(g, '鹼基編輯器', tgtX, edY - 22, { size: 30, align: 'center', color: BLUE, weight: 800 });
+    text(g, '不切斷雙股・身上帶一個去氨酶', tgtX, edY + 20, { size: 24, align: 'center', color: 'rgba(200,215,245,0.85)' });
+    g.strokeStyle = BLUE; g.lineWidth = 3; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(tgtX, edY + 52); g.lineTo(tgtX, y - 50); g.stroke(); g.restore();
+  } else if (t >= 6.8 && t < 13.5) {
+    // 階段 3：分子特寫 —— 脫氨反應把 –NH₂ 拿掉，C → U
+    const mx = 740, my = 340, R = 72;
+    const col = deam > 0.5 ? ORANGE : BLUE;
+    g.save(); g.globalAlpha = 0.15; g.fillStyle = col; hexPath(g, mx, my, R); g.fill(); g.restore();
+    g.save(); g.strokeStyle = col; g.lineWidth = 5; hexPath(g, mx, my, R); g.stroke(); g.restore();
+    text(g, deam > 0.5 ? 'U' : 'C', mx, my, { size: 54, align: 'center', base: 'middle', color: col, weight: 900, font: MONO, shadow: false });
+    // 氨基 –NH₂（脫氨後飛走、淡出）
+    const off = deam * 200, na = 1 - clamp((deam - 0.25) / 0.5);
+    if (na > 0.02) {
+      const tagX = mx + 96 + off, tagY = my - 64 - off * 0.5;
+      g.save(); g.globalAlpha = na;
+      if (deam < 0.25) { g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 3; g.beginPath(); g.moveTo(mx + R * 0.7, my - R * 0.45); g.lineTo(tagX - 34, tagY); g.stroke(); }
+      g.fillStyle = 'rgba(255,154,90,0.18)'; g.strokeStyle = ORANGE; g.lineWidth = 2; g.beginPath(); g.roundRect(tagX - 48, tagY - 26, 96, 52, 12); g.fill(); g.stroke();
+      text(g, '–NH₂', tagX, tagY, { size: 28, align: 'center', base: 'middle', color: ORANGE, weight: 800 });
+      g.restore();
+    }
+    // 去氨酶靠近
+    const enzX = lerp(1220, 980, clamp(deam * 1.6));
+    g.save(); g.fillStyle = 'rgba(88,224,160,0.12)'; g.strokeStyle = GREEN; g.lineWidth = 4; g.beginPath(); g.roundRect(enzX - 150, my - 66, 300, 132, 26); g.fill(); g.stroke();
+    text(g, '去氨酶', enzX, my - 16, { size: 30, align: 'center', color: GREEN, weight: 800 });
+    text(g, 'deaminase', enzX, my + 24, { size: 24, align: 'center', color: 'rgba(200,240,220,0.8)' });
+    g.restore();
+    text(g, deam > 0.6 ? 'C 掉了一個氨基 → 變成 U（會被當成 T 來讀）' : '脫氨反應：把鹼基上的一個氨基（–NH₂）拿掉', 740, my + 180, { size: 32, align: 'center', color: deam > 0.6 ? ORANGE : '#cfe0ff', weight: 700 });
+    // 指向鏈上定點
+    g.save(); g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(mx, my + R + 20); g.lineTo(tgtX, y - 50); g.stroke(); g.restore();
+  }
+  let cap = '', cc = '#cfe0ff';
+  if (t < 3) { cap = '有時只是一個字母拼錯，不必剪斷整段 DNA'; cc = RED; }
+  else if (t < 6.8) { cap = '換一個不切斷雙股的 Cas9，停在定點，身上帶一個「去氨酶」'; cc = BLUE; }
+  else if (t < 13.5) { cap = '原理是「脫氨反應」：拿掉一個氨基，分子本身被改，C 就變成 U'; cc = ORANGE; }
+  else { cap = 'U 被當成 T；細胞複製後永久定成 C→T —— 改掉分子，卻沒有斷口'; cc = GREEN; }
+  text(g, cap, 960, 980, { size: 40, align: 'center', color: cc, weight: 700 });
+}
+
+// ===== 字卡 =====
+const CARDS = {
+  origin: { title: '基因剪刀，從哪裡來？', color: TEAL, lines: [
+    '細菌每天都被病毒攻擊',
+    '被攻擊後，它把病毒的一小段 DNA 存起來（這套系統叫 CRISPR）',
+    'Cas9 蛋白帶著這段紀錄比對，遇到相同病毒 DNA 就切開',
+    '2012 年 杜德納與夏彭蒂耶：換掉紀錄，就能指定要切的位置',
+    '2020 年 諾貝爾化學獎'] },
+  hemoglobin: { title: '乙型地中海型貧血', color: BLUE, lines: [
+    '病人的「成人血紅素」做不好 → 很多人需要定期輸血',
+    '但每個人出生前，用的是另一種「胎兒血紅素」',
+    '出生後，身體有一個開關，把胎兒血紅素慢慢關掉',
+    '療法的想法：用 Cas9 把這個開關剪壞',
+    '胎兒血紅素重新出現 → 補上成人血紅素的不足'] },
+  process: { title: '治療的流程', color: YELLOW, grid: [
+    ['①', '取出病人自己的\n造血幹細胞'],
+    ['②', '在體外用 Cas9\n把開關剪壞'],
+    ['③', '高劑量化療\n清空原本骨髓'],
+    ['④', '把改造過的\n細胞送回身體']] },
+  data: { title: '試驗數據', color: GREEN, stats: [
+    ['54 / 55', '位可評估的病人，連續一年以上不需要輸血'],
+    ['約 220 萬美元', '美國一次治療的定價'],
+    ['約 6%', '的台灣人帶有地中海型貧血基因']] },
+  baseedit: { title: '不切斷，也能改一個字母', color: TEAL, lines: [
+    '後來的「鹼基編輯」：不切斷 DNA，直接改掉一個字母',
+    '2025 年，美國一位罕見代謝疾病的嬰兒',
+    '醫療團隊花約 6 個月，為他設計專屬的鹼基編輯藥物',
+    '目前狀況不錯，但長期效果仍需追蹤'] },
+  conclusion: { title: '基因剪刀不是魔法', color: YELLOW, lines: [
+    '它是一套很精準的搜尋：',
+    '20 個字母的地址 → 先找記號 → 再比對 → 切開',
+    '切開之後，交給細胞自己修補',
+    '下一步：更準、更安全、更便宜',
+    '你覺得，它最先應該用在哪些疾病上呢？'] },
+};
+function drawCard(g, pl, name) {
+  const c = CARDS[name];
+  bg(g, '#0c1526', '#05080f');
+  text(g, c.title, 960, 180, { size: 72, align: 'center', weight: 900, color: c.color });
+  g.strokeStyle = c.color; g.globalAlpha = 0.5; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(660, 230); g.lineTo(1260, 230); g.stroke(); g.globalAlpha = 1;
+  if (c.lines) c.lines.forEach((s, i) => {
+    const a = appear(pl, i + 1, 0.4);
+    text(g, s, 960, 350 + i * 120, { size: 46, align: 'center', color: '#e8eef8', alpha: a });
+  });
+  if (c.grid) {
+    const n = c.grid.length, gw = 400, x0 = 960 - (n * gw) / 2;
+    c.grid.forEach(([num, label], i) => {
+      const a = appear(pl, i + 1, 0.4); if (a <= 0) return;
+      g.save(); g.globalAlpha = a;
+      const gx = x0 + i * gw + gw / 2;
+      g.fillStyle = 'rgba(16,26,46,0.9)'; g.strokeStyle = c.color; g.lineWidth = 3;
+      g.fillRect(gx - 170, 380, 340, 300); g.strokeRect(gx - 170, 380, 340, 300);
+      text(g, num, gx, 480, { size: 90, align: 'center', weight: 900, color: c.color });
+      label.split('\n').forEach((ln, k) => text(g, ln, gx, 560 + k * 56, { size: 38, align: 'center', color: '#e8eef8' }));
+      g.restore();
+      if (i < n - 1) text(g, '→', x0 + (i + 1) * gw, 540, { size: 60, align: 'center', color: MUTE, alpha: a });
+    });
+  }
+  if (c.stats) c.stats.forEach(([big, label], i) => {
+    const a = appear(pl, i + 1, 0.4); if (a <= 0) return;
+    text(g, big, 960, 360 + i * 200, { size: 96, align: 'center', weight: 900, color: c.color, alpha: a });
+    text(g, label, 960, 430 + i * 200, { size: 42, align: 'center', color: '#cfe0ff', alpha: a });
+  });
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = {
+  teaser: [{ t: 0, speed: 8 }, { t: 3, show: 1 }, { t: 8, do: 'end' }],
+  origin: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 2.2, show: n })).concat([{ t: 12, do: 'end' }]),
+  address: [{ t: 0, speed: 1 }, { t: 11, show: 1 }, { t: 12, show: 2 }, { t: 20, do: 'end' }],
+  search: [{ t: 0, speed: 3 }, { t: 0.1, show: 1 }, { t: 14, do: 'end' }],
+  offtarget: [{ t: 0.5, show: 1 }, { t: 3, show: 2 }, { t: 6, show: 3 }, { t: 10, do: 'end' }],
+  repair: [{ t: 0.5, show: 1 }, { t: 4, show: 2 }, { t: 10, do: 'end' }],
+  basis: [{ t: 0.2, show: 1 }, { t: 8, show: 2 }, { t: 15, show: 3 }, { t: 25, do: 'end' }],
+  load: [{ t: 0.2, show: 1 }, { t: 3.5, show: 2 }, { t: 8, show: 3 }, { t: 13, show: 4 }, { t: 19, do: 'end' }],
+  zipper: [{ t: 0.2, show: 1 }, { t: 9, show: 2 }, { t: 16, show: 3 }, { t: 25, do: 'end' }],
+  cut: [{ t: 0.2, show: 1 }, { t: 4, show: 2 }, { t: 7, show: 3 }, { t: 12, do: 'end' }],
+  flip: [{ t: 0.2, show: 1 }, { t: 4, show: 2 }, { t: 8, show: 3 }, { t: 15, show: 4 }, { t: 20, do: 'end' }],
+  hemoglobin: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 2.2, show: n })).concat([{ t: 12, do: 'end' }]),
+  process: [1, 2, 3, 4].map((n, i) => ({ t: 0.5 + i * 1.8, show: n })).concat([{ t: 9, do: 'end' }]),
+  data: [1, 2, 3].map((n, i) => ({ t: 0.5 + i * 2.5, show: n })).concat([{ t: 9, do: 'end' }]),
+  baseedit: [1, 2, 3, 4].map((n, i) => ({ t: 0.5 + i * 2, show: n })).concat([{ t: 10, do: 'end' }]),
+  conclusion: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 2, show: n })).concat([{ t: 12, do: 'end' }]),
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["teaser","預告"],["origin","工具從哪裡來"],["basis","DNA 的字母與配對"],["address","20 個字母夠不夠"],["load","裝上嚮導 RNA"],["search","在 DNA 上搜尋"],["zipper","像拉鍊一樣配對"],["cut","剪斷兩股"],["repair","細胞修補"],["offtarget","剪錯地方"],["hemoglobin","血紅素的開關"],["process","治療流程"],["data","試驗數據"],["flip","只改一個字母"],["baseedit","鹼基編輯"],["conclusion","結論"]],
+  make: k => new Player(k, {}, DEMO[k]),
+  draw,
+});
+</script>
+</body>
+</html>

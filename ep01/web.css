@@ -1,0 +1,17 @@
+/* 第 1 集網站版：避開頂端導覽列；手機上控制面板從下方滑出、資訊面板縮小 */
+.web #panel { top: 64px; max-height: calc(100vh - 80px); }
+.web #hud { top: 64px; }
+.web #loading { padding-top: 48px; }
+
+@media (max-width: 760px) {
+  .web #panel { display: none; left: 8px; right: 8px; width: auto; top: auto; bottom: 70px; max-height: 55vh; }
+  .web #panel.open { display: block; }
+  .web #hud { top: 56px; right: 8px; left: auto; width: 190px; padding: 8px 10px; font-size: 11px; line-height: 1.45; }
+  .web #caption { font-size: 16px; bottom: 76px; max-width: 92%; }
+  .web .hint { display: none; }
+}
+
+/* 手機上控制面板打開時，字幕會壓在面板上，先藏起來 */
+@media (max-width: 760px) {
+  .web #panel.open ~ #caption { display: none; }
+}

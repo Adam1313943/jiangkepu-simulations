@@ -1,0 +1,10 @@
+/* 手機：控制面板改成按鈕開關 */
+#panelToggle { display: none; }
+@media (max-width: 760px) {
+  #panelToggle { display: block; position: fixed; z-index: 101; right: 12px; bottom: 14px; padding: 10px 16px;
+    border: 0; border-radius: 999px; background: #ffcc4d; color: #1a1300; font: 600 15px -apple-system, "PingFang TC", sans-serif;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+}
+
+/* 桌機：字幕往上移，不和下方比例尺重疊 */
+@media (min-width: 761px) { #caption { bottom: 64px; } }

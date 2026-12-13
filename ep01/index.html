@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="web">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太陽變成黑洞！地球會被吸進去嗎？｜講科普互動模擬</title>
+<meta name="description" content="把太陽換成同樣質量的黑洞，行星軌道會變嗎？自己按下按鈕、調整黑洞質量，或從地球的角度看最後一道陽光。">
+<link rel="stylesheet" href="../shared/site.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; color: #e8ecf4; }
+  canvas { display: block; }
+  .glass { position: absolute; z-index: 10; background: rgba(12, 16, 28, 0.72); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px); font-size: 13px; line-height: 1.6; }
+  #panel { top: 16px; left: 16px; width: 290px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  #panel select { font: inherit; width: 100%; margin-top: 4px; }
+  #panel textarea { width: 100%; height: 150px; margin-top: 4px; font: 11px/1.45 ui-monospace, Menlo, monospace;
+    color: #dfe6f3; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px; }
+  #recStatus { margin-top: 4px; color: #f0c27a; font-size: 12px; min-height: 1em; }
+  #panel h1 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
+  #panel button { font: inherit; color: #fff; background: #2a3550; border: 0; border-radius: 8px;
+    padding: 6px 11px; margin: 0 5px 7px 0; cursor: pointer; }
+  #panel button:hover { background: #36446a; }
+  #panel button.primary { background: #b4471f; }
+  #panel button.primary:hover { background: #d0582a; }
+  #panel button.on { background: #4a6bb0; }
+  #panel button:disabled { opacity: 0.35; cursor: default; }
+  #panel label { display: block; margin-top: 6px; }
+  #panel input[type=range] { width: 100%; }
+  #panel .sec { margin-top: 8px; color: #8a93a8; font-size: 12px; }
+  #panel .hint { margin-top: 10px; color: #8a93a8; font-size: 12px; }
+  #hud { top: 16px; right: 16px; width: 310px; }
+  #hud .row { display: flex; justify-content: space-between; gap: 12px; }
+  #hud .k { color: #8a93a8; white-space: nowrap; }
+  #hud .v { font-variant-numeric: tabular-nums; text-align: right; }
+  #caption { position: absolute; z-index: 10; left: 50%; bottom: 40px; transform: translateX(-50%); max-width: 80%;
+    text-align: center; font-size: 22px; line-height: 1.5; text-shadow: 0 2px 12px #000; pointer-events: none; }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #8a93a8; }
+  .label { font-size: 12px; color: rgba(220,228,240,0.9); text-shadow: 0 1px 4px #000; white-space: nowrap; }
+  .label.myth { color: rgba(255,140,140,0.95); }
+  .label.bh { color: rgba(180,190,210,0.8); }
+  .hidden { display: none !important; }
+</style>
+<link rel="stylesheet" href="../shared/panel.css">
+<link rel="stylesheet" href="web.css">
+</head>
+<body>
+<nav id="siteBar" class="float"><a href="../">← 所有模擬</a><span class="title">第 1 集｜太陽變成黑洞！地球會被吸進去嗎？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep01">原始碼</a><a class="yt" href="https://www.youtube.com/watch?v=iV4SUnONxTw">▶ 看影片</a></nav>
+<div id="loading">載入 3D 引擎中…（需要網路連線）</div>
+
+<div id="panel" class="glass">
+  <h1>如果太陽突然變成黑洞（3D）</h1>
+  <button id="btnPlay">⏸ 暫停</button>
+  <button id="btnReset">↺ 重設</button><br>
+  <button id="btnCollapse" class="primary">☀ → ● 太陽變成黑洞</button>
+  <div class="sec">鏡頭</div>
+  <button data-view="1" class="on">1 斜視</button><button data-view="2">2 俯視</button><button data-view="3">3 地球視角</button><br>
+  <button id="btnAuto">C 自動環繞</button>
+  <label>速度：<span id="speedVal"></span> 天／秒
+    <input id="speed" type="range" min="1" max="90" value="30">
+  </label>
+  <label>黑洞質量：原本的 <span id="massVal"></span> 倍
+    <input id="mass" type="range" min="0.5" max="2" step="0.05" value="1">
+  </label>
+  <label><input id="optTrail" type="checkbox" checked> 行星軌跡</label>
+  <label><input id="optGuide" type="checkbox" checked> 原本的軌道（參考線）</label>
+  <label><input id="optMyth" type="checkbox" checked> 迷思對照（「被吸進去」）</label>
+  <label><input id="optLabel" type="checkbox" checked> 名稱標籤</label>
+
+  <div class="hint">
+    滑鼠拖曳旋轉、滾輪縮放<br>
+    空白鍵：播放／暫停　B：變成黑洞　R：重設<br>
+    1／2／3：切換鏡頭　C：自動環繞<br>
+    H：隱藏介面<br>
+    行星、太陽、黑洞的大小皆為示意放大
+  </div>
+</div>
+
+<div id="hud" class="glass"></div>
+<div id="caption"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+document.getElementById('loading').remove();
+
+// ===== 物理設定（與 2D 版相同）=====
+// 單位：距離 AU、時間「年」。在這組單位下，太陽的 GM = 4π²。
+const GM0 = 4 * Math.PI * Math.PI;
+const YEAR_SEC = 31557600;
+const LIGHT = YEAR_SEC / 499.005;          // 光速（AU／年），光走 1 AU 約 499 秒
+const AU_YR_TO_KMS = 4.74047;
+const MAX_DT = 0.0005;
+const SLOWMO_DEFAULT = 60;                 // 慢動作預設：每秒播放 60 秒模擬時間（1 分鐘／秒）
+let slowmoRate = SLOWMO_DEFAULT;           // 鏡頭腳本可用 do: slowmo 調整，配合旁白節奏
+let mythWait = false;                      // 腳本含 do: myth_go 時，迷思地球塌縮後先不動，等指令才開始墜落
+const slowmo = () => slowmoRate / YEAR_SEC;
+const SLOWMO_UNTIL = 14 * 60 / YEAR_SEC;   // 塌縮後慢動作持續 14 分鐘（模擬時間）
+
+// ===== 畫面比例 =====
+const AU = 10;            // 1 AU = 10 個場景單位
+const SUN_R = 1.2;        // 太陽半徑（示意放大）
+const BH_R = 0.35;        // 黑洞半徑（示意放大）
+
+const PLANETS = [
+  { name: '水星', a: 0.387, size: 0.18, c1: '#8c847c', c2: '#cfc6bb', trail: '#c9c0b6', phase: 0.4 },
+  { name: '金星', a: 0.723, size: 0.28, c1: '#c99a4a', c2: '#f3dca0', trail: '#ecc97f', phase: 2.3 },
+  { name: '地球', a: 1.000, size: 0.32, c1: '#1d4fa0', c2: '#3c8f4a', trail: '#4f9cff', phase: 4.1, earth: true },
+  { name: '火星', a: 1.524, size: 0.24, c1: '#9c3b1e', c2: '#e0814f', trail: '#e0663f', phase: 5.4 },
+];
+
+// ===== 渲染器、場景、鏡頭 =====
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(innerWidth, innerHeight);
+Object.assign(labelRenderer.domElement.style, { position: 'absolute', top: '0', pointerEvents: 'none' });
+document.body.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 3000);
+camera.position.set(0, 14, 24);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotateSpeed = 0.35;
+
+// 後製：重力透鏡 → 泛光 → 色彩輸出
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+
+const lensPass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+    uRadius: { value: 0 },
+    uAspect: { value: 1 },
+    uActive: { value: 0 },
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 uCenter; uniform float uRadius; uniform float uAspect; uniform float uActive;
+    varying vec2 vUv;
+    void main() {
+      if (uActive < 0.001) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
+      vec2 d = vUv - uCenter; d.x *= uAspect;
+      float r = length(d);
+      float R = uRadius * uActive;
+      if (r < R) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+      // 光線偏折角與距離成反比（示意強度）
+      float defl = R * R * 1.6 / r;
+      vec2 src = d - d / r * defl; src.x /= uAspect;
+      vec3 c = texture2D(tDiffuse, uCenter + src).rgb;
+      float ring = exp(-pow((r - R * 1.5) / (R * 0.25), 2.0));
+      c += vec3(0.6, 0.7, 1.0) * ring * 0.25 * uActive;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+composer.addPass(lensPass);
+
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.45, 0.9);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+function onResize() {
+  const pr = Math.min(devicePixelRatio, 2);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  labelRenderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', onResize);
+
+// ===== 共用的雜訊函式（產生太陽表面、行星地貌）=====
+const NOISE = `
+  float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float noise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm(vec3 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.02; a *= 0.5; } return v; }
+`;
+
+// ===== 星空 =====
+// 圓形星點貼圖，避免大顆星星變成方塊
+const STAR_TEX = (() => {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 32;
+  const g = cv.getContext('2d');
+  const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.4, 'rgba(255,255,255,0.6)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(cv);
+})();
+
+function makeStars(count, size, minR) {
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(minR + Math.random() * 400);
+    pos.set([v.x, v.y, v.z], i * 3);
+    const t = Math.random();
+    const c = new THREE.Color().setHSL(0.58 + t * 0.1 - (t > 0.85 ? 0.5 : 0), 0.5, 0.6 + Math.random() * 0.3);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true, sizeAttenuation: false,
+    map: STAR_TEX, transparent: true, depthWrite: false }));
+}
+scene.add(makeStars(6000, 2.0, 600), makeStars(900, 3.0, 600), makeStars(120, 4.5, 600));
+
+// ===== 太陽 =====
+const sunMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uFade: { value: 1 } },
+  vertexShader: `
+    varying vec3 vPos; varying vec3 vN; varying vec3 vView;
+    void main() {
+      vPos = position; vN = normalize(normalMatrix * normal);
+      vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = -mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: NOISE + `
+    uniform float uTime; uniform float uFade;
+    varying vec3 vPos; varying vec3 vN; varying vec3 vView;
+    void main() {
+      float n = fbm(normalize(vPos) * 3.0 + vec3(0.0, uTime * 0.15, 0.0));
+      vec3 c = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.85, 0.4), n);
+      float limb = pow(max(dot(normalize(vN), normalize(vView)), 0.0), 0.4);
+      gl_FragColor = vec4(c * (1.2 + 1.8 * n) * limb * uFade, 1.0);
+    }`,
+});
+const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 64, 48), sunMat);
+scene.add(sun);
+
+function glowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grd.addColorStop(0, 'rgba(255,220,150,1)');
+  grd.addColorStop(0.2, 'rgba(255,170,70,0.5)');
+  grd.addColorStop(0.5, 'rgba(255,120,40,0.12)');
+  grd.addColorStop(1, 'rgba(255,100,30,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(cv);
+}
+const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: glowTexture(), color: new THREE.Color(1.1, 0.85, 0.65),
+  blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+}));
+sunGlow.scale.setScalar(SUN_R * 6);
+scene.add(sunGlow);
+
+// ===== 黑洞 =====
+const bh = new THREE.Mesh(new THREE.SphereGeometry(BH_R, 48, 32), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+bh.visible = false;
+scene.add(bh);
+const bhLabel = makeLabel('黑洞（示意放大，實際半徑約 3 公里）', 'bh');
+bhLabel.position.set(0, -BH_R - 0.9, 0);
+bh.add(bhLabel);
+
+// ===== 最後一道陽光的光波前緣 =====
+const frontMat = new THREE.ShaderMaterial({
+  uniforms: { uAlpha: { value: 1 } },
+  vertexShader: `
+    varying vec3 vN; varying vec3 vView;
+    void main() {
+      vN = normalize(normalMatrix * normal);
+      vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = -mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float uAlpha; varying vec3 vN; varying vec3 vView;
+    void main() {
+      float f = pow(1.0 - abs(dot(normalize(vN), normalize(vView))), 2.5);
+      gl_FragColor = vec4(vec3(1.0, 0.75, 0.4) * f * uAlpha, 1.0);
+    }`,
+  blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+});
+const frontShell = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), frontMat);
+const frontRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.985, 1, 256),
+  new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.4, 0.7), blending: THREE.AdditiveBlending,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+frontRing.rotation.x = -Math.PI / 2;
+frontShell.visible = frontRing.visible = false;
+scene.add(frontShell, frontRing);
+
+// ===== 行星 =====
+function planetMaterial(p, seed) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uA: { value: new THREE.Color(p.c1) }, uB: { value: new THREE.Color(p.c2) },
+      uLit: { value: 1 }, uFrost: { value: 0 }, uSeed: { value: seed }, uEarth: { value: p.earth ? 1 : 0 },
+    },
+    vertexShader: `
+      varying vec3 vPos; varying vec3 vWN; varying vec3 vWP;
+      void main() {
+        vPos = position; vWN = normalize(mat3(modelMatrix) * normal);
+        vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: NOISE + `
+      uniform vec3 uA; uniform vec3 uB; uniform float uLit; uniform float uFrost; uniform float uSeed; uniform float uEarth;
+      varying vec3 vPos; varying vec3 vWN; varying vec3 vWP;
+      void main() {
+        vec3 N = normalize(vWN);
+        vec3 L = normalize(-vWP);                       // 光源在原點（太陽）
+        vec3 V = normalize(cameraPosition - vWP);
+        vec3 sp = normalize(vPos) * 2.5 + uSeed;
+        float n = fbm(sp);
+        vec3 base = mix(uA, uB, n);
+        if (uEarth > 0.5) {
+          base = n > 0.52 ? mix(vec3(0.12, 0.35, 0.1), vec3(0.45, 0.38, 0.22), (n - 0.52) * 3.0) : vec3(0.03, 0.12, 0.4);
+          base = mix(base, vec3(1.0), smoothstep(0.55, 0.75, fbm(sp * 1.6 + 7.0)) * 0.7);
+        }
+        base = mix(base, vec3(0.85, 0.9, 1.0), uFrost);
+        float diff = max(dot(N, L), 0.0);
+        vec3 col = base * (0.015 + diff * 1.3 * uLit);
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        col += vec3(0.25, 0.35, 0.6) * rim * 0.25;        // 微弱星光輪廓，讓失去陽光的行星仍看得到
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+}
+
+function makeLabel(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = 'label ' + cls;
+  div.textContent = text;
+  return new CSS2DObject(div);
+}
+
+const TRAIL_MAX = 700;
+function makeTrail(hex) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_MAX * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_MAX * 3), 3));
+  g.setDrawRange(0, 0);
+  const line = new THREE.Line(g, new THREE.LineBasicMaterial({
+    vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  line.frustumCulled = false;
+  return { line, n: 0, color: new THREE.Color(hex) };
+}
+function pushTrail(tr, v) {
+  const pos = tr.line.geometry.attributes.position;
+  const col = tr.line.geometry.attributes.color;
+  if (tr.n === TRAIL_MAX) pos.array.copyWithin(0, 3); else tr.n++;
+  pos.array.set([v.x, v.y, v.z], (tr.n - 1) * 3);
+  for (let i = 0; i < tr.n; i++) {
+    const k = (i / tr.n) * 0.8;
+    col.array.set([tr.color.r * k, tr.color.g * k, tr.color.b * k], i * 3);
+  }
+  pos.needsUpdate = col.needsUpdate = true;
+  tr.line.geometry.setDrawRange(0, tr.n);
+}
+function clearTrail(tr) { tr.n = 0; tr.line.geometry.setDrawRange(0, 0); }
+
+const planetObjs = PLANETS.map((p, i) => {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.size, 48, 32), planetMaterial(p, i * 13.7));
+  const label = makeLabel(p.name);
+  label.position.set(0, p.size + 0.35, 0);
+  mesh.add(label);
+  const trail = makeTrail(p.trail);
+  const guide = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(Array.from({ length: 256 }, (_, k) => {
+      const a = k / 256 * Math.PI * 2;
+      return new THREE.Vector3(Math.cos(a) * p.a * AU, 0, -Math.sin(a) * p.a * AU);
+    })),
+    new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.3, gapSize: 0.5, transparent: true, opacity: 0.15 }));
+  guide.computeLineDistances();
+  scene.add(mesh, trail.line, guide);
+  return { mesh, label, trail, guide, lit: 1 };
+});
+
+// 迷思對照：大家直覺以為地球會被「吸進去」（純示意，不是物理計算）
+const ghostMesh = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 24),
+  new THREE.MeshBasicMaterial({ color: 0xff5050, transparent: true, opacity: 0.5 }));
+const ghostLabel = makeLabel('迷思：地球被吸進去？', 'myth');
+ghostLabel.position.set(0, 0.7, 0);
+ghostMesh.add(ghostLabel);
+const ghostTrail = makeTrail('#ff4a4a');
+scene.add(ghostMesh, ghostTrail.line);
+
+// ===== 控制項 =====
+const $ = id => document.getElementById(id);
+const ui = { speed: $('speed'), mass: $('mass'), trail: $('optTrail'), guide: $('optGuide'),
+  myth: $('optMyth'), label: $('optLabel') };
+let playing = true;
+let massFactor = 1;
+const speedTarget = () => ui.speed.value / 365.25;
+
+ui.speed.oninput = () => $('speedVal').textContent = ui.speed.value;
+ui.mass.oninput = () => { massFactor = +ui.mass.value; $('massVal').textContent = massFactor.toFixed(2); };
+ui.speed.oninput(); ui.mass.oninput();
+
+$('btnPlay').onclick = togglePlay;
+$('btnReset').onclick = reset;
+$('btnCollapse').onclick = collapse;
+$('btnAuto').onclick = toggleAuto;
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(+b.dataset.view));
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'b' || e.key === 'B') collapse();
+  else if (e.key === 'r' || e.key === 'R') reset();
+  else if (e.key === 'c' || e.key === 'C') toggleAuto();
+  else if (e.key >= '1' && e.key <= '3') setView(+e.key);
+  else if (e.key === 'h' || e.key === 'H') ['panel', 'hud'].forEach(id => $(id).classList.toggle('hidden'));
+});
+
+function togglePlay() {
+  playing = !playing;
+  $('btnPlay').textContent = playing ? '⏸ 暫停' : '▶ 播放';
+}
+function toggleAuto() {
+  controls.autoRotate = !controls.autoRotate;
+  $('btnAuto').classList.toggle('on', controls.autoRotate);
+}
+
+// ===== 鏡頭 =====
+let view = 1;
+let camTween = null;   // { pos, target }：平滑移動到指定位置後交還給滑鼠控制
+const VIEWS = {
+  1: { pos: new THREE.Vector3(0, 14, 24), target: new THREE.Vector3() },
+  2: { pos: new THREE.Vector3(0, 34, 0.01), target: new THREE.Vector3() },
+};
+function setView(v) {
+  view = v;
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', +b.dataset.view === v));
+  controls.enabled = v !== 3;
+  camTween = VIEWS[v] ? { pos: VIEWS[v].pos.clone(), target: VIEWS[v].target.clone() } : null;
+}
+
+// 地球視角：站在地球後方，望向太陽
+function earthPose() {
+  const e = planetObjs[2].mesh.position;
+  const out = e.clone().setY(0).normalize();
+  // 鏡頭抬高，內側行星經過視線時會落在黑洞下方，不會擋住畫面中央
+  return { pos: e.clone().addScaledVector(out, 3.2).add(new THREE.Vector3(0, 1.4, 0)), look: new THREE.Vector3() };
+}
+
+function updateCamera(dtReal) {
+  const k = 1 - Math.exp(-dtReal * 3);
+  if (view === 3) {
+    camera.position.lerp(earthPose().pos, k);
+    controls.target.lerp(new THREE.Vector3(), k);
+    camera.lookAt(controls.target);
+    return;
+  }
+  if (camTween) {
+    camera.position.lerp(camTween.pos, k);
+    controls.target.lerp(camTween.target, k);
+    if (camera.position.distanceTo(camTween.pos) < 0.05) camTween = null;
+  }
+  controls.update();
+}
+
+// ===== 模擬狀態 =====
+let S;
+function reset() {
+  S = {
+    t: 0, collapsed: false, tC: 0, animC: 0,
+    curSpeed: speedTarget(),
+    ghost: null,
+    bodies: PLANETS.map(p => {
+      const v = Math.sqrt(GM0 / p.a);
+      return { ...p,
+        x: p.a * Math.cos(p.phase), y: p.a * Math.sin(p.phase),
+        vx: -v * Math.sin(p.phase), vy: v * Math.cos(p.phase) };
+    }),
+  };
+  planetObjs.forEach(o => { clearTrail(o.trail); o.lit = 1; });
+  clearTrail(ghostTrail);
+  ghostMesh.visible = false;
+  slowmoRate = SLOWMO_DEFAULT;
+  mythWait = false;
+  $('btnCollapse').disabled = false;
+}
+reset();
+
+function collapse() {
+  if (S.collapsed) return;
+  S.collapsed = true;
+  S.tC = S.t;
+  S.animC = animClock;
+  S.curSpeed = slowmo();
+  const e = S.bodies[2];
+  S.ghost = { r: Math.hypot(e.x, e.y), th: Math.atan2(e.y, e.x), gone: false, startAt: mythWait ? null : animClock };
+  $('btnCollapse').disabled = true;
+}
+
+const sinceCollapse = () => S.t - S.tC;
+const lightFront = () => S.collapsed ? sinceCollapse() * LIGHT : Infinity;
+
+// 重力的變化也以光速傳遞：還沒「收到消息」的行星，感受到的仍是原本的引力
+function gmFor(b) {
+  if (!S.collapsed) return GM0;
+  return sinceCollapse() * LIGHT > Math.hypot(b.x, b.y) ? GM0 * massFactor : GM0;
+}
+function accel(b) {
+  const r2 = b.x * b.x + b.y * b.y;
+  const r = Math.sqrt(r2);
+  const k = -gmFor(b) / (r2 * r);
+  return [k * b.x, k * b.y];
+}
+// 蛙跳積分（kick-drift-kick）
+function step(h) {
+  for (const b of S.bodies) {
+    const [ax, ay] = accel(b);
+    b.vx += ax * h / 2; b.vy += ay * h / 2;
+    b.x += b.vx * h;    b.y += b.vy * h;
+  }
+  S.t += h;
+  for (const b of S.bodies) {
+    const [ax, ay] = accel(b);
+    b.vx += ax * h / 2; b.vy += ay * h / 2;
+  }
+}
+
+const GHOST_SEC = 6;
+function updateGhost(dtReal) {
+  const g = S.ghost;
+  if (!g || g.gone) return;
+  if (g.startAt === null) return;   // 等待 myth_go
+  const e = animClock - g.startAt;
+  g.r = Math.max(0, 1 - Math.pow(e / GHOST_SEC, 2));
+  g.th += dtReal * 1.1 / Math.pow(Math.max(g.r, 0.15), 1.5);
+  if (g.r < 0.04) { g.gone = true; g.goneAt = animClock; }
+  const v = toScene(g.r * Math.cos(g.th), g.r * Math.sin(g.th));
+  ghostMesh.position.copy(v);
+  pushTrail(ghostTrail, v);
+}
+
+// 地球失去陽光後的平均氣溫（簡化估算：一週約 −10°C、一年約 −73°C）
+function earthTemp() {
+  if (!S.collapsed) return 15;
+  const e = S.bodies[2];
+  const darkYears = sinceCollapse() - Math.hypot(e.x, e.y) / LIGHT;
+  if (darkYears <= 0) return 15;
+  // 先快後慢：前幾天表面快速失溫，之後由海洋的熱慢慢釋放
+  // 對應常見估計：一週約 −10°C（各家估計 0～−17°C）、一年約 −73°C
+  const d = darkYears * 365.25;
+  return -73 + 88 * (0.244 * Math.exp(-d / 3) + 0.756 * Math.exp(-d / 80));
+}
+
+// 物理座標（AU，平面）→ 場景座標
+const toScene = (x, y) => new THREE.Vector3(x * AU, 0, -y * AU);
+
+// ===== 主迴圈 =====
+let lastWall = performance.now() / 1000;
+let animClock = 0;   // 播放中累計的畫面時間（秒），用於塌縮動畫與迷思對照
+const tmp = new THREE.Vector3();
+
+let collapseEase = 0;   // 塌縮動畫進度（0～1），供重力透鏡使用
+
+// 把模擬與畫面狀態往前推進 dt 秒
+function tick(dt) {
+  if (playing) {
+    animClock += dt;
+    const inSlowmo = S.collapsed && sinceCollapse() < SLOWMO_UNTIL;
+    const target = inSlowmo ? slowmo() : speedTarget();
+    S.curSpeed *= Math.pow(target / S.curSpeed, Math.min(1, dt * 1.2));
+    const simDt = S.curSpeed * dt;
+    const n = Math.max(1, Math.ceil(simDt / MAX_DT));
+    for (let i = 0; i < n; i++) step(simDt / n);
+    updateGhost(dt);
+  }
+
+  // 行星位置、受光、軌跡
+  const front = lightFront();
+  S.bodies.forEach((b, i) => {
+    const o = planetObjs[i];
+    const p = toScene(b.x, b.y);
+    o.mesh.position.copy(p);
+    if (playing) o.mesh.rotation.y += dt * 0.4;
+    const litTarget = Math.hypot(b.x, b.y) > front ? 1 : 0;
+    o.lit += (litTarget - o.lit) * Math.min(1, dt * 8);
+    o.mesh.material.uniforms.uLit.value = o.lit;
+    if (b.earth) o.mesh.material.uniforms.uFrost.value = Math.min(1, Math.max(0, (15 - earthTemp()) / 88)) * 0.6;
+    const tr = o.trail;
+    const last = tr.n ? tmp.fromArray(tr.line.geometry.attributes.position.array, (tr.n - 1) * 3) : null;
+    if (playing && (!last || last.distanceTo(p) > 0.04)) pushTrail(tr, p);
+    tr.line.visible = ui.trail.checked;
+    o.guide.visible = ui.guide.checked;
+    // 鏡頭貼近行星時（例如地球視角）不顯示它的標籤，避免標籤飄到畫面上方
+    o.label.visible = ui.label.checked && camera.position.distanceTo(p) > 4;
+  });
+
+  // 太陽塌縮動畫
+  const prog = S.collapsed ? Math.min(1, (animClock - S.animC) / 1.2) : 0;
+  const ease = 1 - Math.pow(1 - prog, 3);
+  collapseEase = ease;
+  sun.visible = prog < 1;
+  sun.scale.setScalar(Math.max(0.001, 1 - ease));
+  sunMat.uniforms.uFade.value = 1 - ease;
+  sunMat.uniforms.uTime.value = animClock;
+  sunGlow.visible = prog < 1;
+  sunGlow.material.opacity = 1 - ease;
+  sunGlow.scale.setScalar(SUN_R * 6 * (1 - ease * 0.85));
+
+  bh.visible = S.collapsed;
+  bh.scale.setScalar(Math.max(0.001, ease));
+  bhLabel.visible = prog >= 1 && ui.label.checked;
+
+  // 光波前緣
+  const showFront = S.collapsed && front < 3;
+  frontShell.visible = frontRing.visible = showFront;
+  if (showFront) {
+    const r = Math.max(0.001, front * AU);
+    frontShell.scale.setScalar(r);
+    frontRing.scale.setScalar(r);
+    const fade = Math.max(0, 1 - front / 3);
+    frontMat.uniforms.uAlpha.value = 0.9 * fade;
+    frontRing.material.opacity = fade;
+  }
+
+  // 迷思對照
+  const showGhost = ui.myth.checked && S.ghost;
+  ghostMesh.visible = !!(showGhost && !S.ghost.gone && S.ghost.startAt !== null);
+  ghostLabel.visible = ghostMesh.visible && ui.label.checked;
+  // 迷思動畫結束 2 秒後，紅色軌跡用 2 秒淡出，避免干擾之後「軌道沒變」的畫面
+  const trailFade = S.ghost?.gone ? Math.max(0, 1 - (animClock - S.ghost.goneAt - 2) / 2) : 1;
+  ghostTrail.line.material.opacity = Math.min(1, trailFade);
+  ghostTrail.line.visible = !!showGhost && trailFade > 0;
+}
+
+function frame() {
+  const now = performance.now() / 1000;
+  const dtReal = Math.min(now - lastWall, 0.05);
+  lastWall = now;
+
+  tick(dtReal);
+  updateCamera(dtReal);
+  updateLens(collapseEase);
+  composer.render();
+  labelRenderer.render(scene, camera);
+  updateHud();
+  requestAnimationFrame(frame);
+}
+
+// 重力透鏡：把黑洞位置投影到螢幕上，再扭曲背景星光
+function updateLens(ease) {
+  const u = lensPass.uniforms;
+  const ndc = new THREE.Vector3().project(camera);
+  const dist = camera.position.length();
+  if (!S.collapsed || ndc.z > 1 || dist < BH_R * 2) { u.uActive.value = 0; return; }
+  u.uCenter.value.set(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
+  u.uAspect.value = camera.aspect;
+  u.uRadius.value = (BH_R / dist) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.5;
+  u.uActive.value = ease;
+}
+
+// ===== 資訊面板與字幕（與 2D 版相同）=====
+function fmtDuration(years) {
+  const s = Math.max(0, years * YEAR_SEC);
+  if (s < 3600) return `${Math.floor(s / 60)} 分 ${String(Math.floor(s % 60)).padStart(2, '0')} 秒`;
+  if (s < 2 * 86400) return `${(s / 3600).toFixed(1)} 小時`;
+  return `${Math.floor(s / 86400)} 天`;
+}
+
+function updateHud() {
+  const e = S.bodies[2];
+  const r = Math.hypot(e.x, e.y);
+  const v = Math.hypot(e.vx, e.vy) * AU_YR_TO_KMS;
+  const T = earthTemp();
+  const lightLeft = S.collapsed ? r / LIGHT - sinceCollapse() : 0;
+
+  const rows = [
+    ['模擬時間', S.collapsed ? '塌縮後 ' + fmtDuration(sinceCollapse()) : `第 ${Math.floor(S.t * 365.25)} 天`],
+    ['地球與中心的距離', `${r.toFixed(3)} AU`],
+    ['地球公轉速度', `${v.toFixed(1)} km/s`],
+    ['地球上看到的太陽', !S.collapsed ? '正常' : lightLeft > 0 ? `還在（光還要 ${fmtDuration(lightLeft)}）` : '消失，一片黑暗'],
+    ['地球平均氣溫', `${T.toFixed(0)} °C`],
+    ['中心天體質量', S.collapsed ? `原本的 ${massFactor.toFixed(2)} 倍` : '太陽（1 倍）'],
+  ];
+  $('hud').innerHTML = rows.map(([k, v]) =>
+    `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('') +
+    '<div class="k" style="margin-top:8px;font-size:11px">氣溫為簡化估算，僅供示意</div>';
+
+  $('caption').textContent = currentCaption();
+}
+
+function currentCaption() {
+  const e = S.bodies[2];
+  return caption(S.collapsed ? Math.hypot(e.x, e.y) / LIGHT - sinceCollapse() : 0);
+}
+
+function caption(lightLeft) {
+  if (!S.collapsed) return '如果太陽突然變成黑洞，地球會被吸進去嗎？';
+  const since = sinceCollapse();
+  if (Math.abs(massFactor - 1) > 0.001) {
+    if (massFactor <= 0.5) return '質量只剩一半：引力抓不住地球，它會一路飛出太陽系。';
+    return massFactor < 1
+      ? '質量變小，引力變弱：軌道被甩向外側，變成拉長的橢圓。'
+      : '質量變大，引力變強：軌道被拉得更近、更扁。';
+  }
+  if (since * YEAR_SEC < 60) return '太陽瞬間塌縮成黑洞，但總質量完全沒變。';
+  if (lightLeft > 0) return `最後一道陽光還在路上，地球要再過 ${fmtDuration(lightLeft)} 才會知道。`;
+  if (since * 365.25 < 20) return '8 分 20 秒後，地球陷入黑暗。但它的軌道……完全沒變。';
+  if (since * 365.25 < 200) return '引力只看質量，不看大小。地球不會被吸進去。';
+  return '它會繼續繞著黑暗中的黑洞轉，只是慢慢凍結。';
+}
+
+// 網址加上 ?collapse=秒數，可在載入後自動塌縮（方便錄影）；?view=3 可直接切到地球視角
+const params = new URLSearchParams(location.search);
+if (params.has('view')) setView(+params.get('view'));
+if (params.has('collapse')) setTimeout(collapse, (+params.get('collapse') || 0) * 1000);
+
+requestAnimationFrame(frame);
+</script>
+<script type="module" src="../shared/panel.js"></script>
+</body>
+</html>
