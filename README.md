@@ -23,7 +23,7 @@ YouTube 頻道「[講科普](https://www.youtube.com/@講科普)」每一集的�
 | 第 9 集 | [外星人呢？他們都到哪去了？](https://www.youtube.com/watch?v=uEnHHQUFS7A) | [`ep09`](ep09)：德雷克方程式與銀河殖民 |
 | 第 11 集 | [我們活在模擬裡？](https://www.youtube.com/watch?v=-N_G8VZXgVM) | [`ep11`](ep11)：生命遊戲、雙縫、宇宙射線 |
 | 第 12 集 | [冥王星的天空，正在掉下來？](https://www.youtube.com/watch?v=9HvnzfuPrQ4) | [`ep12`](ep12)：掩星、氮冰的心跳、氣壓變化 |
-| 第 13 集 | 太陽系的盡頭，真的有一道牆？（影片即將上架） | [`ep13`](ep13)：太陽風泡泡、五萬度的火牆、宇宙射線與台灣縮尺 |
+| 第 13 集 | [太陽系的盡頭，真的有一道牆？](https://www.youtube.com/watch?v=qRrcBXw8SRk) | [`ep13`](ep13)：太陽風泡泡、五萬度的火牆、宇宙射線與台灣縮尺 |
 
 第 1、2 集可以自由操作；第 3 集之後是把影片裡的場景一段一段播放，可以暫停、重播和跳段。第 10 集尚未發布。
 
