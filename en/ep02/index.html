@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep02/">
+<script src="../shared/i18n/en/ep02.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Could a three-body system really exist?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep02/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep02/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep02/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep02/">
+<meta name="description" content="What happens when three stars tug on each other? How much does a tiny difference at the start matter? Roll a random system, or nudge the figure-eight orbit.">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+<link rel="stylesheet" href="../shared/lab.css">
+<link rel="stylesheet" href="../shared/panel.css">
+</head>
+<body>
+<nav id="siteBar" class="float"><a href="../en/">← All simulations</a><span class="title">Episode 2｜Could a three-body system really exist?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep02">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=uPNJHlIjXYw">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep02/">繁體中文</option><option value="../zh-cn/ep02/">简体中文</option><option value="../en/ep02/" selected>English</option><option value="../ja/ep02/">日本語</option></select></nav>
+<canvas id="view"></canvas>
+
+<div id="panel" class="glass">
+  <h1>The three suns of &quot;The Three-Body Problem&quot;</h1>
+  <div class="tabs">
+    <button data-mode="twins" class="on">Tiny difference</button><button data-mode="random">Random trio</button><button data-mode="binary">Two stars</button><button data-mode="eight">Figure 8</button>
+  </div>
+  <div class="desc" id="desc"></div>
+  <div id="modeControls"></div>
+  <p><a href="../en/ep02/friends.html">Turn the stars into you and your friends →</a></p>
+
+  <div class="sec">Playback</div>
+  <button id="btnPlay">⏸ Pause</button><button id="btnReset">↺ Restart</button>
+  <label><span id="speedLabel"></span>
+    <input id="speed" type="range" min="0" max="100" value="50">
+  </label>
+  <label><input id="optTrail" type="checkbox" checked> Show trails</label>
+  <div class="note">
+    Computed step by step with Newton's law of gravity, using the same code as the video. Star sizes are enlarged.<br>
+    Drag to rotate; scroll or pinch to zoom.
+  </div>
+</div>
+
+<div id="hud" class="glass"></div>
+<div id="caption"></div>
+<div id="watermark">Illustration: star sizes enlarged</div>
+
+<script type="module">
+import * as P from './physics.mjs';
+
+const AU_M = 1.495978707e11;
+const COLORS = ['#ffd27a', '#ff9466', '#9cc8ff'];
+const NAMES = ['黃星', '橘星', '藍星'];
+const $ = id => document.getElementById(id);
+const canvas = $('view'), g = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  makeStars();
+}
+addEventListener('resize', resize);
+
+// ===== 背景星空（固定亂數）=====
+let stars = [];
+function makeStars() {
+  const r = P.rng(7);
+  stars = Array.from({ length: Math.round(W * H / 2500) }, () => {
+    const b = r() ** 3;
+    return [r() * W, r() * H, 0.4 + 1.3 * b, 0.12 + 0.6 * b];
+  });
+}
+
+// ===== 模式 =====
+// speed：[最小, 最大] 每秒經過幾「年」（8 字形為無因次時間）；trail：軌跡保留多久
+const OFFSETS = [[0.001, '1 公釐'], [1, '1 公尺'], [400, '400 公尺（影片）'], [10e3, '10 公里'], [1e6, '1000 公里']];
+const MODES = {
+  twins: {
+    desc: '兩組三體，起點只差一點點：右邊那組其中一顆星的位置偏了一點點。實線是原本的，空心圈和虛線是偏移的那一組。看看多久之後，兩邊會變得完全不同。',
+    speed: [0.5, 40], speed0: 5, trail: 25, unit: '年',
+    controls: () => `
+      <label>偏移距離：<b id="offVal"></b>
+        <input id="offset" type="range" min="0" max="${OFFSETS.length - 1}" step="1" value="${state.offsetIdx}"></label>
+      <button id="btnDice">🎲 換一組三體</button><button id="btnVideo">影片那一組</button>`,
+  },
+  random: {
+    desc: '三顆差不多重的星，隨機的起始位置和速度。大多數的三體系統撐不了多久：常常有一顆星被甩出去，剩下兩顆變成穩定的雙星。',
+    speed: [0.5, 40], speed0: 5, trail: 25, unit: '年',
+    controls: () => `<button id="btnDice" class="primary">🎲 擲骰子：新的三體</button><div class="note" id="seedInfo"></div>`,
+  },
+  binary: {
+    desc: '只有兩顆星的時候，它們會永遠沿著同一個橢圓繞來繞去。這種情況有公式，可以算出任何時間的位置。',
+    speed: [0.5, 30], speed0: 4, trail: 1e9, unit: '年',
+    controls: () => `
+      <label>第二顆星的質量：<b id="m2Val"></b> 倍太陽<input id="m2" type="range" min="0.2" max="1.5" step="0.05" value="${state.m2}"></label>
+      <label>軌道扁的程度（偏心率）：<b id="eVal"></b><input id="ecc" type="range" min="0" max="0.9" step="0.05" value="${state.e}"></label>`,
+  },
+  eight: {
+    desc: '數學家找到的完美舞步：三顆一樣重的星，沿著同一個 8 字形互相追逐。可是只要推一下，它能撐多久呢？',
+    speed: [0.3, 8], speed0: 2, trail: 1e9, unit: '',
+    controls: () => `
+      <label>推一下的力道：<b id="kickVal"></b><input id="kick" type="range" min="0" max="6" step="1" value="${state.kickIdx}"></label>`,
+  },
+};
+const KICKS = [0, 1e-4, 1e-3, 0.01, 0.03, 0.1, 0.3];
+
+const state = { mode: 'twins', seed: 35, offsetIdx: 2, m2: 0.8, e: 0.5, kickIdx: 0, playing: true, trail: true };
+
+// ===== 建立情境 =====
+let sims = [];      // [{ st, trail: [[x,y,z]…][], escaped: -1, ghost }]
+let simT = 0;       // 目前畫面上的模擬時間
+let diverge = null; // 差一點點：兩組差距超過 1 天文單位的時間
+let maxDiff = 0;
+function makeSim(scene, ghost = false) {
+  const st = P.stepper(scene);
+  return { st, ghost, trails: Array.from({ length: st.n }, () => []), escaped: -1, escT: 0, scene };
+}
+function build() {
+  const s = state;
+  simT = 0; diverge = null; maxDiff = 0;
+  if (s.mode === 'twins') {
+    const a = P.randomTriple(s.seed, { size: 5, mMin: 0.8, mMax: 1.2 });
+    const b = structuredClone(a);
+    b.bodies[0].x += OFFSETS[s.offsetIdx][0] / AU_M;
+    sims = [makeSim(a), makeSim(b, true)];
+  } else if (s.mode === 'random') {
+    sims = [makeSim(P.randomTriple(s.seed, { size: 5, mMin: 0.8, mMax: 1.2 }))];
+  } else if (s.mode === 'binary') {
+    const bodies = P.binary(1.0, s.m2, 4, s.e).map((b, i) => ({ ...b, r: P.R_SUN_AU * b.m }));
+    sims = [makeSim({ G: P.G_SI, eta: 0.002, bodies })];
+  } else {
+    const sc = P.figureEight();
+    const k = KICKS[s.kickIdx];
+    sc.bodies[2].vx *= 1 + k; sc.bodies[2].vy *= 1 + k;
+    sims = [makeSim(sc)];
+  }
+  cam.ready = false;
+  updateHud(true);
+}
+
+// ===== 前進：每一格最多算 BUDGET 步 =====
+const BUDGET = 60000;
+function pushTrail(sim, span) {
+  const st = sim.st, min = span * 0.004;
+  for (let i = 0; i < st.n; i++) {
+    if (!st.alive[i]) continue;
+    const tr = sim.trails[i], last = tr[tr.length - 1];
+    if (!last || Math.abs(st.x[i] - last[0]) + Math.abs(st.y[i] - last[1]) + Math.abs(st.z[i] - last[2]) > min) {
+      tr.push([st.x[i], st.y[i], st.z[i], st.t]);
+      if (tr.length > 6000) tr.splice(0, 1000);
+    }
+  }
+}
+function trimTrails(sim, keep) {
+  for (const tr of sim.trails) { let k = 0; while (k < tr.length && tr[k][3] < simT - keep) k++; if (k) tr.splice(0, k); }
+}
+// 差一點點：兩組在差距還很小時「同步一步一步」算（時間幾乎一樣，比較才準），分開以後各自算
+function advance(target) {
+  let budget = BUDGET;
+  const span = cam.span || 10;
+  if (state.mode === 'twins' && !diverge) {
+    const [a, b] = sims;
+    while (a.st.t < target && budget > 0) {
+      a.st.step(); b.st.step(); budget -= 2;
+      if ((budget & 63) === 0) { pushTrail(a, span); pushTrail(b, span); }
+      const d = twinDiff();
+      if (d > maxDiff) maxDiff = d;
+      if (d > 1) { diverge = a.st.t; break; }
+    }
+    pushTrail(a, span); pushTrail(b, span);
+  }
+  for (const sim of sims) {
+    let n = 0;
+    while (sim.st.t < target && budget > 0) {
+      sim.st.step(); budget--;
+      if ((++n & 63) === 0) pushTrail(sim, span);
+    }
+    pushTrail(sim, span);
+  }
+  // 實際畫面時間：所有組都算到的時間（算不完時會變慢）
+  simT = Math.min(...sims.map(s => s.st.t));
+  if (state.mode === 'twins' && diverge) maxDiff = Math.max(maxDiff, twinDiff());
+  for (const sim of sims) checkEscape(sim);
+  return simT >= target - 1e-12;
+}
+// 兩組三體的最大位置差（天文單位）；用速度把時間差補回來
+function twinDiff() {
+  const [a, b] = sims.map(s => s.st), dt = a.t - b.t;
+  let d = 0;
+  for (let i = 0; i < 3; i++) {
+    const dx = a.x[i] - (b.x[i] + b.vx[i] * dt), dy = a.y[i] - (b.y[i] + b.vy[i] * dt), dz = a.z[i] - (b.z[i] + b.vz[i] * dt);
+    d = Math.max(d, Math.sqrt(dx * dx + dy * dy + dz * dz));
+  }
+  return d;
+}
+function checkEscape(sim) {
+  if (sim.escaped >= 0 || sim.st.n !== 3 || state.mode === 'eight' || state.mode === 'binary') return;
+  const s = sim.st;
+  const i = P.escaped(s.G, s.m, s.x, s.y, s.z, s.vx, s.vy, s.vz, 50, s.alive);
+  if (i >= 0) { sim.escaped = i; sim.escT = s.t; }
+}
+
+// ===== 鏡頭：自動framing＋使用者旋轉、縮放 =====
+const cam = { cx: 0, cy: 0, cz: 0, span: 10, yaw: 0, tilt: 25, zoom: 1, ready: false };
+function bodiesInView(sim) {
+  const s = sim.st, idx = [];
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && i !== sim.escaped) idx.push(i);
+  return idx;
+}
+function updateCam(dt) {
+  const sim = sims[0], s = sim.st, idx = bodiesInView(sim);
+  if (!idx.length) return;
+  let M = 0, cx = 0, cy = 0, cz = 0;
+  for (const i of idx) { const m = s.m[i] || 1e-9; M += m; cx += m * s.x[i]; cy += m * s.y[i]; cz += m * s.z[i]; }
+  cx /= M; cy /= M; cz /= M;
+  let r = 0;
+  for (const i of idx) r = Math.max(r, Math.hypot(s.x[i] - cx, s.y[i] - cy, s.z[i] - cz));
+  // 雙星、8 字形：軌道大小固定，用整段軌跡的範圍（畫面才不會一直縮放）
+  if (state.mode === 'binary' || state.mode === 'eight') for (const tr of sim.trails) for (const p of tr) r = Math.max(r, Math.hypot(p[0] - cx, p[1] - cy));
+  const span = Math.max(r * 1.25, state.mode === 'eight' ? 1.2 : 2);
+  if (!cam.ready) { Object.assign(cam, { cx, cy, cz, span, ready: true }); return; }
+  const k = 1 - Math.exp(-dt * 1.5);
+  cam.cx += (cx - cam.cx) * k; cam.cy += (cy - cam.cy) * k; cam.cz += (cz - cam.cz) * k;
+  // 放大慢、縮小快，星被甩出去時鏡頭才跟得上
+  const ks = span > cam.span ? 1 - Math.exp(-dt * 3) : 1 - Math.exp(-dt * 0.6);
+  cam.span += (span - cam.span) * ks;
+}
+function projector() {
+  const cyw = Math.cos(cam.yaw * Math.PI / 180), syw = Math.sin(cam.yaw * Math.PI / 180);
+  const ct = Math.cos(cam.tilt * Math.PI / 180), stl = Math.sin(cam.tilt * Math.PI / 180);
+  const { ox, oy, k } = viewBox();
+  return (x, y, z) => {
+    x -= cam.cx; y -= cam.cy; z -= cam.cz;
+    const X = x * cyw - y * syw, Y = x * syw + y * cyw;
+    return [ox + k * X, oy - k * (Y * ct - z * stl)];
+  };
+}
+
+// 可用的畫面範圍：桌機扣掉左側控制面板，手機用整個畫面
+function viewBox() {
+  const left = W > 760 ? 340 : 0;
+  const w = W - left, h = H - 48;
+  return { ox: left + w / 2, oy: 48 + h / 2, k: Math.min(w, h) / 2 / (cam.span / cam.zoom) };
+}
+
+// 拖曳旋轉、滾輪與兩指縮放
+const pointers = new Map();
+let pinch0 = null;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); });
+canvas.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const [px, py] = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 1) {
+    cam.yaw += (e.clientX - px) * 0.4;
+    cam.tilt = Math.max(-89, Math.min(89, cam.tilt + (e.clientY - py) * 0.4));
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch0) cam.zoom = Math.max(0.2, Math.min(20, cam.zoom * d / pinch0));
+    pinch0 = d;
+  }
+});
+const up = e => { pointers.delete(e.pointerId); pinch0 = null; };
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(0.2, Math.min(20, cam.zoom * Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
+
+// ===== 繪圖 =====
+function draw() {
+  g.fillStyle = '#04060c'; g.fillRect(0, 0, W, H);
+  for (const [x, y, r, a] of stars) { g.fillStyle = `rgba(220,230,255,${a})`; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill(); }
+  const pr = projector();
+  const keep = MODES[state.mode].trail;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // 軌跡：越舊越淡
+  if (state.trail) for (const sim of sims) for (let i = 0; i < sim.trails.length; i++) {
+    const tr = sim.trails[i];
+    if (tr.length < 2) continue;
+    g.strokeStyle = COLORS[i];
+    g.lineWidth = sim.ghost ? 1.3 : 2;
+    g.setLineDash(sim.ghost ? [5, 5] : []);
+    const segs = 16, N = tr.length;
+    for (let q = 0; q < segs; q++) {
+      const lo = Math.floor(N * q / segs), hi = Math.min(N, Math.floor(N * (q + 1) / segs) + 1);
+      if (hi - lo < 2) continue;
+      const f = keep > 1e8 ? 0.75 : ((q + 1) / segs) ** 1.3;
+      g.globalAlpha = (sim.ghost ? 0.7 : 0.9) * f;
+      g.beginPath();
+      for (let k = lo; k < hi; k++) { const [x, y] = pr(tr[k][0], tr[k][1], tr[k][2]); k === lo ? g.moveTo(x, y) : g.lineTo(x, y); }
+      g.stroke();
+    }
+  }
+  g.setLineDash([]); g.globalAlpha = 1;
+  // 恆星
+  for (const sim of sims) {
+    const s = sim.st;
+    for (let i = 0; i < s.n; i++) {
+      if (!s.alive[i]) continue;
+      const [x, y] = pr(s.x[i], s.y[i], s.z[i]);
+      const r = 6 + 5 * Math.sqrt(s.m[i] || 0.3);
+      if (sim.ghost) {
+        g.strokeStyle = COLORS[i]; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, r + 4, 0, 6.283); g.stroke();
+        continue;
+      }
+      const grd = g.createRadialGradient(x, y, 0, x, y, r * 3.2);
+      grd.addColorStop(0, '#fff'); grd.addColorStop(0.25, COLORS[i]); grd.addColorStop(0.55, COLORS[i] + '55'); grd.addColorStop(1, COLORS[i] + '00');
+      g.globalCompositeOperation = 'lighter';
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, r * 3.2, 0, 6.283); g.fill();
+      g.globalCompositeOperation = 'source-over';
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r * 0.45, 0, 6.283); g.fill();
+    }
+  }
+  drawScale();
+}
+// 比例尺
+function drawScale() {
+  if (state.mode === 'eight') return;
+  const { k } = viewBox();
+  const target = 120 / k;
+  const nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+  const au = nice.find(v => v >= target) ?? 10000, w = au * k;
+  const x0 = W > 760 ? 356 : 16, y0 = H - 24;
+  g.strokeStyle = 'rgba(220,228,240,0.7)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(x0, y0 - 5); g.lineTo(x0, y0); g.lineTo(x0 + w, y0); g.lineTo(x0 + w, y0 - 5); g.stroke();
+  g.fillStyle = 'rgba(220,228,240,0.8)'; g.font = '12px -apple-system, "PingFang TC", sans-serif'; g.textAlign = 'left';
+  g.fillText(`${au} 天文單位`, x0, y0 - 9);
+}
+
+// ===== 資訊面板 =====
+const fmtYears = y => y >= 1000 ? `${Math.round(y).toLocaleString()} 年` : `${y.toFixed(1)} 年`;
+function fmtDist(au) {
+  const m = au * AU_M;
+  if (m < 1) return `${(m * 1000).toFixed(1)} 公釐`;
+  if (m < 1000) return `${m.toFixed(m < 10 ? 1 : 0)} 公尺`;
+  if (m < 1e9) return `${Math.round(m / 1000).toLocaleString()} 公里`;
+  return `${au.toFixed(au < 10 ? 2 : 0)} 天文單位`;
+}
+const row = (k, v) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+let hudTimer = 0;
+function updateHud(force = false) {
+  if (!force && performance.now() - hudTimer < 200) return;
+  hudTimer = performance.now();
+  const s = sims[0].st;
+  let html = '';
+  if (state.mode === 'eight') {
+    html += row('經過時間', `${(simT / P.FIGURE_EIGHT_PERIOD).toFixed(1)} 圈`);
+  } else {
+    html += row('經過時間', fmtYears(simT));
+  }
+  html += row('電腦已經算了', `${s.steps.toLocaleString()} 步`);
+  if (state.mode === 'twins') {
+    html += row('起點相差', OFFSETS[state.offsetIdx][1].replace('（影片）', ''));
+    html += row('目前最大差距', fmtDist(maxDiff));
+    if (diverge !== null) html += `<div class="big">第 ${diverge.toFixed(1)} 年，兩組已經相差超過 1 天文單位（地球到太陽的距離）！</div>`;
+  }
+  if (state.mode === 'random' || state.mode === 'twins') {
+    for (const [j, sim] of sims.entries()) {
+      const tag = sims.length > 1 ? (j ? '偏移組：' : '原本組：') : '';
+      if (sim.escaped >= 0) html += `<div class="big">${tag}第 ${sim.escT.toFixed(1)} 年，${NAMES[sim.escaped]}被甩出去了</div>`;
+      for (const ev of sim.st.events) html += `<div class="big">${tag}第 ${ev.t.toFixed(1)} 年，${NAMES[ev.i]}和${NAMES[ev.j]}相撞合併</div>`;
+    }
+  }
+  if (state.mode === 'binary') html += row('質量', `1 ＋ ${state.m2.toFixed(2)} 倍太陽`) + `<div class="big">兩顆星：永遠走同一個橢圓</div>`;
+  if (state.mode === 'eight') {
+    const ok = Math.max(...[0, 1, 2].map(i => Math.hypot(s.x[i], s.y[i]))) < 2;
+    html += row('推一下', KICKS[state.kickIdx] ? `速度改變 ${(KICKS[state.kickIdx] * 100).toFixed(KICKS[state.kickIdx] < 0.01 ? 2 : 0)}%` : '完全不推');
+    html += `<div class="big">${ok ? '還在跳 8 字舞' : '舞步散掉了！'}</div>`;
+  }
+  if (lagging) html += `<div class="note" style="color:#8a93a8;margin-top:6px">星星靠得很近，計算量大增，畫面會暫時變慢</div>`;
+  $('hud').innerHTML = html;
+}
+
+// ===== 控制項 =====
+const speedOf = v => { const [a, b] = MODES[state.mode].speed; return a * (b / a) ** (v / 100); };
+let speed = 5;
+function setSpeedSlider(val) {
+  const [a, b] = MODES[state.mode].speed;
+  $('speed').value = Math.round(100 * Math.log(val / a) / Math.log(b / a));
+  onSpeed();
+}
+function onSpeed() {
+  speed = speedOf(+$('speed').value);
+  const u = MODES[state.mode].unit;
+  $('speedLabel').textContent = u ? `速度：每秒 ${speed < 10 ? speed.toFixed(1) : Math.round(speed)} ${u}` : `速度：每秒 ${(speed / P.FIGURE_EIGHT_PERIOD).toFixed(2)} 圈`;
+}
+$('speed').addEventListener('input', onSpeed);
+$('optTrail').addEventListener('change', e => state.trail = e.target.checked);
+$('btnPlay').onclick = () => { state.playing = !state.playing; $('btnPlay').textContent = state.playing ? '⏸ 暫停' : '▶ 播放'; };
+$('btnReset').onclick = () => build();
+
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  const M = MODES[mode];
+  $('desc').textContent = M.desc;
+  $('modeControls').innerHTML = M.controls();
+  setSpeedSlider(M.speed0);
+  cam.zoom = 1; cam.tilt = mode === 'eight' || mode === 'binary' ? 0 : 25; cam.yaw = 0;
+  if (mode === 'twins') state.seed = 35;
+  if (mode === 'random') state.seed = 91;
+  build();
+  bindModeControls();
+  caption(M.desc.split('。')[0] + '。');
+}
+function bindModeControls() {
+  const on = (id, ev, f) => { const el = $(id); if (el) el.addEventListener(ev, f); };
+  const showOff = () => $('offVal') && ($('offVal').textContent = OFFSETS[state.offsetIdx][1]);
+  on('offset', 'input', e => { state.offsetIdx = +e.target.value; showOff(); });
+  on('offset', 'change', () => build());
+  showOff();
+  on('btnDice', 'click', () => { state.seed = 1 + Math.floor(Math.random() * 99999); build(); showSeed(); });
+  on('btnVideo', 'click', () => { state.seed = 35; state.offsetIdx = 2; $('offset').value = 2; showOff(); build(); });
+  const showBin = () => { if ($('m2Val')) { $('m2Val').textContent = state.m2.toFixed(2); $('eVal').textContent = state.e.toFixed(2); } };
+  on('m2', 'input', e => { state.m2 = +e.target.value; showBin(); build(); });
+  on('ecc', 'input', e => { state.e = +e.target.value; showBin(); build(); });
+  showBin();
+  const showKick = () => $('kickVal') && ($('kickVal').textContent = KICKS[state.kickIdx] ? `速度改變 ${KICKS[state.kickIdx] * 100}%` : '不推');
+  on('kick', 'input', e => { state.kickIdx = +e.target.value; showKick(); build(); });
+  showKick();
+  showSeed();
+}
+function showSeed() { if ($('seedInfo')) $('seedInfo').textContent = `系統編號：${state.seed}（質量 ${sims[0]?.scene.bodies.map(b => b.m.toFixed(2)).join('、') ?? ''} 倍太陽）`; }
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+let capTimer = null;
+function caption(text) {
+  $('caption').textContent = text;
+  clearTimeout(capTimer);
+  capTimer = setTimeout(() => $('caption').textContent = '', 6000);
+}
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
+  else if (e.key === 'r' || e.key === 'R') build();
+});
+
+// ===== 主迴圈 =====
+let last = performance.now(), lagging = false;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (state.playing) lagging = !advance(simT + speed * dt);
+  updateCam(dt);
+  for (const sim of sims) trimTrails(sim, MODES[state.mode].trail);
+  draw();
+  updateHud();
+  requestAnimationFrame(frame);
+}
+resize();
+// 網址加 ?mode=random／binary／eight 可直接開啟該模式（方便分享）
+const qMode = new URLSearchParams(location.search).get('mode');
+setMode(MODES[qMode] ? qMode : 'twins');
+requestAnimationFrame(frame);
+</script>
+<script type="module" src="../shared/panel.js"></script>
+</body>
+</html>

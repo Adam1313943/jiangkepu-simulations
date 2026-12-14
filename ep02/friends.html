@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>三體：誰先被甩出去？｜講科普</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep02/friends.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep02/friends.html">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep02/friends.html">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep02/friends.html">
 <!-- 照片只在瀏覽器裡處理，沒有任何上傳。 -->
 <meta name="description" content="把三個人變成三顆星，放進同一個太空，看重力最後留下誰。">
 <meta property="og:title" content="三體：誰先被甩出去？">
@@ -41,7 +45,7 @@ a { color: #9cc4ff; }
 </style>
 </head>
 <body>
-<nav id="siteBar"><a href="../">← 所有模擬</a><span class="title">第 2 集｜三體可能存在嗎？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep02">原始碼</a><a class="yt" href="https://www.youtube.com/watch?v=uPNJHlIjXYw">▶ 看影片</a></nav>
+<nav id="siteBar"><a href="../">← 所有模擬</a><span class="title">第 2 集｜三體可能存在嗎？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep02">原始碼</a><a class="yt" href="https://www.youtube.com/watch?v=uPNJHlIjXYw">▶ 看影片</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep02/friends.html" selected>繁體中文</option><option value="../zh-cn/ep02/friends.html">简体中文</option><option value="../en/ep02/friends.html">English</option><option value="../ja/ep02/friends.html">日本語</option></select></nav>
 <main>
   <div id="line" hidden>你正在 LINE 裡面看。想放照片、存圖，<a id="ext">改用瀏覽器開啟</a>會比較順。</div>
   <section id="setup">
@@ -67,7 +71,7 @@ a { color: #9cc4ff; }
 <script type="module">
 import * as P from './physics.mjs';
 const $ = id => document.getElementById(id);
-const COLORS = ['#ffd27a', '#ff9466', '#9cc8ff'], DEF = ['你', '阿明', '小美'];
+const COLORS = ['#ffd27a', '#ff9466', '#9cc8ff'], DEF = window.I18N?.names ?? ['你', '阿明', '小美'], MAXNAME = window.I18N?.nameMax ?? 6, say = s => window.tr?.(s) ?? s;
 const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 const PAGE = 'https://sim.momosoft.one/ep02/friends.html';
 const W = 1080, H = 1350, TMIN = 15, TMAX = 120, VIEW_AU = 26;
@@ -86,7 +90,7 @@ function paintFace(p, i) {
     const r = g.createRadialGradient(130, 120, 20, 180, 180, 190); r.addColorStop(0, '#fff'); r.addColorStop(.35, p.color); r.addColorStop(1, p.color);
     g.fillStyle = r; g.fillRect(0, 0, S, S);
     g.fillStyle = '#1a1300'; g.font = `700 170px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText([...nameOf(i)].at(p.name.trim() ? 0 : -1), S / 2, S / 2 + 8);
+    g.fillText([...nameOf(i)].at(p.name.trim() || window.I18N?.names ? 0 : -1), S / 2, S / 2 + 8);
   }
   if (p.view) { const v = p.view.getContext('2d'); v.clearRect(0, 0, S, S); v.drawImage(p.face, 0, 0); v.strokeStyle = p.color; v.lineWidth = 12; v.beginPath(); v.arc(180, 180, 173, 0, 7); v.stroke(); }
 }
@@ -94,7 +98,7 @@ let picking = 0;
 people.forEach((p, i) => {
   const d = document.createElement('div');
   p.view = Object.assign(document.createElement('canvas'), { width: 360, height: 360 });
-  p.input = Object.assign(document.createElement('input'), { type: 'text', maxLength: 6, placeholder: p.def }); p.input.setAttribute('aria-label', `第 ${i + 1} 個人的名字`);
+  p.input = Object.assign(document.createElement('input'), { type: 'text', maxLength: MAXNAME, placeholder: p.def }); p.input.setAttribute('aria-label', `第 ${i + 1} 個人的名字`);
   p.range = Object.assign(document.createElement('input'), { type: 'range', min: 1, max: 5, step: .05, value: 1, hidden: true }); p.range.setAttribute('aria-label', '放大照片');
   p.btn = Object.assign(document.createElement('button'), { className: 'link', textContent: '放照片' });
   p.input.oninput = () => { p.name = p.input.value; paintFace(p, i); };
@@ -242,8 +246,8 @@ function finish() {
   $('stage').toBlob(b => { blob = b; }, 'image/png');
 }
 $('go').onclick = () => { start(+seedIn || randSeed(), seedIn ? 'friend-link' : 'new'); seedIn = 0; };
-const sayIt = () => `${result()[0]}！換你試試 ${link()}`;
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText(sayIt()); window.simStat?.('friends_share', { way: 'link' }); $('msg').textContent = '複製好了，貼給朋友就行。'; } catch { prompt('複製這段文字', sayIt()); } };
+const sayIt = () => say(`${result()[0]}！換你試試 ${link()}`);
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(sayIt()); window.simStat?.('friends_share', { way: 'link' }); $('msg').textContent = '複製好了，貼給朋友就行。'; } catch { prompt(say('複製這段文字'), sayIt()); } };
 $('again').onclick = () => start(randSeed(), 'again');
 $('edit').onclick = () => { $('play').hidden = true; $('setup').hidden = false; $('intro').textContent = '把三個人變成三顆星，放進同一個太空，看重力最後留下誰。'; };
 $('share').onclick = async () => {
@@ -258,7 +262,7 @@ addEventListener('hashchange', () => location.reload());
 // 從朋友的連結進來：同樣的名字、同樣的起點，會看到同樣的結局
 let seedIn = 0;
 { const h = new URLSearchParams(location.hash.slice(1)), s = +h.get('s');
-  if (Number.isInteger(s) && s > 0 && s < 2 ** 31) { seedIn = s; ['a', 'b', 'c'].forEach((k, i) => { const v = [...(h.get(k) ?? '')].slice(0, 6).join(''); if (v && v !== DEF[i]) { people[i].name = people[i].input.value = v; paintFace(people[i], i); } }); $('intro').textContent = '朋友傳來一場三體，按開始看結局。看完可以換成你們的名字。'; } }
+  if (Number.isInteger(s) && s > 0 && s < 2 ** 31) { seedIn = s; ['a', 'b', 'c'].forEach((k, i) => { const v = [...(h.get(k) ?? '')].slice(0, MAXNAME).join(''); if (v && v !== DEF[i]) { people[i].name = people[i].input.value = v; paintFace(people[i], i); } }); $('intro').textContent = '朋友傳來一場三體，按開始看結局。看完可以換成你們的名字。'; } }
 if (/ Line\//.test(navigator.userAgent)) { const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1'); $('ext').href = u; $('line').hidden = false; }
 </script>
 </body>

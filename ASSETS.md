@@ -16,6 +16,15 @@
 
 這幾張星球地圖不能當成科學資料使用。NASA 並未為本專案背書。
 
+## 第 13 集的素材（`ep13/`）
+
+| 檔案 | 原始素材 | 標示 | 修改 |
+|---|---|---|---|
+| `tex/earth.jpg` | [Blue Marble](https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57752/) | NASA Earth Observatory／NASA Goddard Space Flight Center | 縮放 |
+| `model.mjs` 裡的台灣本島輪廓 | [Natural Earth](https://www.naturalearthdata.com/) 1:1000 萬 | Natural Earth（公有領域） | 取出台灣本島並換算成公里 |
+
+「新地圖」場景是依 NASA 2026 年 12 月新聞稿重新繪製的示意圖，不是原始資料。
+
 ## 外部套件
 
 - 第 1 集從 CDN 載入 [three.js](https://github.com/mrdoob/three.js) 0.169.0（MIT 授權）。

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep02/">
+<script src="../shared/i18n/en/friends.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Three bodies: who gets thrown out first?｜Jiang Kepu</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep02/friends.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep02/friends.html">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep02/friends.html">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep02/friends.html">
+<!-- 照片只在瀏覽器裡處理，沒有任何上傳。 -->
+<meta name="description" content="Turn three people into three stars, put them in the same patch of space, and see who gravity keeps.">
+<meta property="og:title" content="Three bodies: who gets thrown out first?">
+<meta property="og:description" content="Turn three people into three stars, put them in the same patch of space, and see who gravity keeps.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sim.momosoft.one/en/ep02/friends.html">
+<meta property="og:image" content="https://sim.momosoft.one/thumbs/en/friends.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #070a12; color: #e8ecf4; font: 16px/1.6 -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+main { max-width: 500px; margin: 0 auto; padding: 20px 16px calc(28px + env(safe-area-inset-bottom)); }
+h1 { font-size: 26px; line-height: 1.3; margin: 0 0 4px; }
+p { margin: 0 0 16px; color: #b8c1d4; }
+.who { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
+.who > div { min-width: 0; text-align: center; }
+.who canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; cursor: pointer; }
+.who canvas.photo { touch-action: none; cursor: grab; }
+.who input[type=text] { width: 100%; font: inherit; text-align: center; color: #fff; background: #151d30; border: 1px solid #33415f; border-radius: 8px; padding: 8px 4px; margin: 10px 0 6px; }
+.who input[type=range] { width: 100%; margin: 4px 0; accent-color: #ffcc4d; }
+.link { font: inherit; font-size: 14px; color: #9cc4ff; background: none; border: 0; padding: 8px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.btn { display: block; width: 100%; font: inherit; font-size: 18px; font-weight: 600; border: 0; border-radius: 12px; padding: 13px; cursor: pointer; background: #232d45; color: #fff; margin-top: 10px; }
+.btn.main { background: #ffcc4d; color: #1a1300; }
+.btn:disabled { opacity: .6; }
+small { display: block; color: #9aa4ba; font-size: 13.5px; margin-top: 12px; }
+#stage { display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 12px; background: #04050a; }
+#msg { min-height: 1.6em; color: #ffcc4d; font-size: 15px; margin: 8px 0 0; text-align: center; }
+#line { background: #1c2a1e; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; font-size: 15px; }
+a { color: #9cc4ff; }
+</style>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 2｜Could a three-body system really exist?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep02">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=uPNJHlIjXYw">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep02/friends.html">繁體中文</option><option value="../zh-cn/ep02/friends.html">简体中文</option><option value="../en/ep02/friends.html" selected>English</option><option value="../ja/ep02/friends.html">日本語</option></select></nav>
+<main>
+  <div id="line" hidden>You're viewing this inside LINE. To add photos or save the image, <a id="ext">open it in your browser</a> instead.</div>
+  <section id="setup">
+    <h1>Three bodies: who gets thrown out first?</h1>
+    <p id="intro">Turn three people into three stars, put them in the same patch of space, and see who gravity keeps.</p>
+    <div class="who" id="who"></div>
+    <button class="btn main" id="go">Start</button>
+    <small>Photos are optional. They stay on this device and are never uploaded. Ask your friends before using their photos.</small>
+  </section>
+  <section id="play" hidden>
+    <canvas id="stage" width="1080" height="1350"></canvas>
+    <p id="msg" role="status"></p>
+    <div id="after" hidden>
+      <button class="btn main" id="share">Share this picture</button>
+      <button class="btn" id="copy">Copy link so friends see the same run</button>
+      <button class="btn" id="again">Play again with a new start</button>
+      <button class="btn" id="edit">Change people</button>
+      <small>The start is random, and every step after that follows Newtonian gravity. Nobody is picked to lose in advance. Only starts that finish within 15 to 120 years are used, so you don't wait too long. The share link contains the three names but no photos. The site only counts how many times the game is played; it never records names or photos.</small>
+    </div>
+  </section>
+</main>
+<input type="file" id="file" accept="image/*" hidden>
+<script type="module">
+import * as P from './physics.mjs';
+const $ = id => document.getElementById(id);
+const COLORS = ['#ffd27a', '#ff9466', '#9cc8ff'], DEF = window.I18N?.names ?? ['你', '阿明', '小美'], MAXNAME = window.I18N?.nameMax ?? 6, say = s => window.tr?.(s) ?? s;
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+const PAGE = 'https://sim.momosoft.one/ep02/friends.html';
+const W = 1080, H = 1350, TMIN = 15, TMAX = 120, VIEW_AU = 26;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const people = DEF.map((d, i) => ({ def: d, name: '', color: COLORS[i], img: null, zoom: 1, ox: 0, oy: 0, face: Object.assign(document.createElement('canvas'), { width: 360, height: 360 }) }));
+const nameOf = i => people[i].name.trim() || people[i].def;
+
+// ===== 頭像 =====
+function paintFace(p, i) {
+  const g = p.face.getContext('2d'), S = 360; g.clearRect(0, 0, S, S);
+  if (p.img) {
+    const k = S / Math.min(p.img.width, p.img.height) * p.zoom, w = p.img.width * k, h = p.img.height * k;
+    p.ox = clamp(p.ox, (S - w) / 2, (w - S) / 2); p.oy = clamp(p.oy, (S - h) / 2, (h - S) / 2);
+    g.drawImage(p.img, (S - w) / 2 + p.ox, (S - h) / 2 + p.oy, w, h);
+  } else {
+    const r = g.createRadialGradient(130, 120, 20, 180, 180, 190); r.addColorStop(0, '#fff'); r.addColorStop(.35, p.color); r.addColorStop(1, p.color);
+    g.fillStyle = r; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#1a1300'; g.font = `700 170px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText([...nameOf(i)].at(p.name.trim() || window.I18N?.names ? 0 : -1), S / 2, S / 2 + 8);
+  }
+  if (p.view) { const v = p.view.getContext('2d'); v.clearRect(0, 0, S, S); v.drawImage(p.face, 0, 0); v.strokeStyle = p.color; v.lineWidth = 12; v.beginPath(); v.arc(180, 180, 173, 0, 7); v.stroke(); }
+}
+let picking = 0;
+people.forEach((p, i) => {
+  const d = document.createElement('div');
+  p.view = Object.assign(document.createElement('canvas'), { width: 360, height: 360 });
+  p.input = Object.assign(document.createElement('input'), { type: 'text', maxLength: MAXNAME, placeholder: p.def }); p.input.setAttribute('aria-label', `第 ${i + 1} 個人的名字`);
+  p.range = Object.assign(document.createElement('input'), { type: 'range', min: 1, max: 5, step: .05, value: 1, hidden: true }); p.range.setAttribute('aria-label', '放大照片');
+  p.btn = Object.assign(document.createElement('button'), { className: 'link', textContent: '放照片' });
+  p.input.oninput = () => { p.name = p.input.value; paintFace(p, i); };
+  p.range.oninput = () => { const z = +p.range.value; p.ox *= z / p.zoom; p.oy *= z / p.zoom; p.zoom = z; paintFace(p, i); };
+  const pick = () => { picking = i; $('file').value = ''; $('file').click(); };
+  p.btn.onclick = () => { if (p.img) { p.img = null; p.range.hidden = true; p.view.className = ''; p.btn.textContent = '放照片'; paintFace(p, i); } else pick(); };
+  p.view.onclick = () => { if (!p.img) pick(); };
+  let last = null;                                   // 拖曳照片調整位置
+  p.view.onpointerdown = e => { if (p.img) { last = [e.clientX, e.clientY]; p.view.setPointerCapture(e.pointerId); } };
+  p.view.onpointermove = e => { if (!last) return; const k = 360 / p.view.clientWidth; p.ox += (e.clientX - last[0]) * k; p.oy += (e.clientY - last[1]) * k; last = [e.clientX, e.clientY]; paintFace(p, i); };
+  p.view.onpointerup = p.view.onpointercancel = () => { last = null; };
+  d.append(p.view, p.input, p.range, p.btn); $('who').append(d); paintFace(p, i);
+});
+$('file').onchange = async () => {
+  const f = $('file').files[0], i = picking, p = people[i]; if (!f) return;
+  const u = URL.createObjectURL(f), im = new Image();
+  try {
+    im.src = u; await im.decode();
+    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));   // 縮小後重畫，順便去掉拍攝地點等資訊
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(im.naturalWidth * k), height: Math.round(im.naturalHeight * k) });
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    Object.assign(p, { img: c, zoom: 1, ox: 0, oy: 0 }); p.range.value = 1; p.range.hidden = false; p.view.className = 'photo'; p.btn.textContent = '拿掉照片'; $('intro').textContent = '拖曳照片可以移動，拉桿可以放大。'; paintFace(p, i);
+  } catch { $('intro').textContent = '這張照片打不開，換一張試試。'; }
+  finally { URL.revokeObjectURL(u); }
+};
+
+// ===== 計算 =====
+// 誰被甩出去：最近的兩顆互相束縛，第三顆離它們超過 50 天文單位，而且能量已足以逃逸。
+// 不用第 2 集的 P.escaped()：它沒有先確認另外兩顆是一對，會把留下的其中一顆誤認成出局。
+function loser({ G, m, x, y, z, vx, vy, vz }) {
+  let r = Infinity, j, k, i;
+  for (const [a, b, c] of [[0, 1, 2], [0, 2, 1], [1, 2, 0]]) { const d = Math.hypot(x[a] - x[b], y[a] - y[b], z[a] - z[b]); if (d < r) [r, j, k, i] = [d, a, b, c]; }
+  const M = m[j] + m[k], mid = a => (m[j] * a[j] + m[k] * a[k]) / M, d = Math.hypot(x[i] - mid(x), y[i] - mid(y), z[i] - mid(z));
+  if (d < 50 || .5 * Math.hypot(vx[j] - vx[k], vy[j] - vy[k], vz[j] - vz[k]) ** 2 >= G * M / r) return -1;
+  return .5 * Math.hypot(vx[i] - mid(vx), vy[i] - mid(vy), vz[i] - mid(vz)) ** 2 > G * (M + m[i]) / d ? i : -1;
+}
+// 步長沿用第 2 集的統計；回傳 null 代表這個起點在時限內分不出結果
+function simulate(seed) {
+  let out = null;
+  const traj = P.integrate({ ...P.randomTriple(seed, { size: 5, mMin: .8, mMax: 1.2 }), eta: .005 }, { tEnd: TMAX + 15, maxSteps: 3e5, onStep: (t, q) => {
+    if (out) return t > out.t + out.extra;
+    const dead = q.alive.indexOf(false);
+    if (dead >= 0) out = { type: 'merge', t, who: dead, extra: .5 };
+    else { const w = loser(q); if (w >= 0) out = { type: 'escape', t, who: w, extra: 6 }; }
+    return t > TMAX && !out;
+  } });
+  return out && out.t >= TMIN && out.t <= TMAX ? { seed, traj, out } : null;
+}
+function findRun(seed) { for (let k = 0; k < 500; k++) { const r = simulate(seed + k); if (r) return r; } }
+const randSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] % 1e9;
+
+// ===== 畫面 =====
+const sky = (() => { const r = P.rng(20261213); return Array.from({ length: 260 }, () => [r() * W, r() * H, r() * 1.8 + .5, r() * .5 + .1]); })();
+let run = null, raf = 0, blob = null;
+function frame(g, t, card) {
+  const { traj, out } = run, pos = P.sample(traj, t), merged = out.type === 'merge' && t >= out.t;
+  const yaw = .5 + t * .004, cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(.6), st = Math.sin(.6);
+  const flat = (x, y, z) => { const a = x * cy - y * sy, b = x * sy + y * cy; return [a, -(b * ct + z * st)]; };
+  const q = pos.map(p => flat(p.x, p.y, p.z));
+  // 取景：先框住三顆；距離拉開後改框住留下的那一對，讓出局的飛出畫面
+  let c = [0, 1].map(k => (q[0][k] + q[1][k] + q[2][k]) / 3), far = 0;
+  if (out.type === 'escape') {
+    const o = [0, 1, 2].filter(i => i !== out.who), b = [0, 1].map(k => (q[o[0]][k] + q[o[1]][k]) / 2);
+    far = clamp((Math.hypot(q[out.who][0] - b[0], q[out.who][1] - b[1]) - 10) / 25, 0, 1); far = far * far * (3 - 2 * far);
+    c = c.map((v, k) => v + (b[k] - v) * far);
+  }
+  const r = clamp(Math.max(...q.map(p => Math.hypot(p[0] - c[0], p[1] - c[1]))) * 1.2, 5, VIEW_AU);
+  if (!cam || card) cam = cam ?? { c, r }; else { const k = .08; cam.c = cam.c.map((v, j) => v + (c[j] - v) * k); cam.r += (r - cam.r) * k; }
+  const K = W * .43 / cam.r, top = 300, mid = card ? 720 : 690, fly = card && out.type === 'escape';
+  let X = p => [W / 2 + (p[0] - cam.c[0]) * K, mid + (p[1] - cam.c[1]) * K];
+  if (fly) {   // 結果圖：整張轉個方向，留下的兩人在左下，出局的飛向右上，中間是三人糾纏過的地方
+    const o = [0, 1, 2].filter(i => i !== out.who), b = [0, 1].map(k => (q[o[0]][k] + q[o[1]][k]) / 2), v = [q[out.who][0] - b[0], q[out.who][1] - b[1]], d = v[0] ** 2 + v[1] ** 2;
+    const A = (590 * v[0] - 530 * v[1]) / d, B = (-530 * v[0] - 590 * v[1]) / d;
+    X = p => { const x = p[0] - b[0], y = p[1] - b[1]; return [265 + A * x - B * y, 970 + B * x + A * y]; };
+  }
+  g.globalAlpha = 1; g.fillStyle = '#04050a'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#dfe6ff'; for (const s of sky) { g.globalAlpha = s[3]; g.beginPath(); g.arc(s[0], s[1], s[2], 0, 7); g.fill(); }
+  // 走過的路
+  const T = traj.t, S = traj.s; let hi = 0; { let lo = 0; hi = T.length; while (lo < hi) { const m = lo + hi >> 1; T[m] <= t ? lo = m + 1 : hi = m; } }
+  let lo = 0; if (!card) while (lo < hi && T[lo] < t - 14) lo++;
+  const step = Math.max(1, (hi - lo) / 6000 | 0); g.lineWidth = card ? 3 : 4; g.lineJoin = 'round';
+  for (let i = 0; i < 3; i++) {
+    g.strokeStyle = COLORS[i]; const n = card ? 1 : 8;
+    for (let s = 0; s < n; s++) {
+      const a = lo + (hi - lo) * s / n | 0, b = lo + (hi - lo) * (s + 1) / n | 0; g.globalAlpha = card ? .55 : .85 * (s + 1) / n; g.beginPath();
+      for (let k = a; k < b; k += step) { const o = k * 18 + i * 6, p = X(flat(S[o], S[o + 1], S[o + 2])); k === a ? g.moveTo(...p) : g.lineTo(...p); }
+      g.lineTo(...X(s === n - 1 ? q[i] : (o => flat(S[o], S[o + 1], S[o + 2]))(Math.min(b, T.length - 1) * 18 + i * 6))); g.stroke();
+    }
+  }
+  g.globalAlpha = 1;
+  // 頭像：畫得比星星大很多，太近時稍微推開才看得到臉；飛出畫面的貼在邊緣
+  const R = card ? 92 : 74, at = q.map(X);
+  if (!merged) for (let n = 0; n < 4; n++) for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) {
+    const dx = at[j][0] - at[i][0], dy = at[j][1] - at[i][1], d = Math.hypot(dx, dy) || 1, over = (R * 1.75 - d) / 2;
+    if (over > 0) { at[i] = [at[i][0] - dx / d * over, at[i][1] - dy / d * over]; at[j] = [at[j][0] + dx / d * over, at[j][1] + dy / d * over]; }
+  } else { const o = traj.events[0]; const p = at[o.j]; at[o.i] = [p[0] - R * .62, p[1]]; at[o.j] = [p[0] + R * .62, p[1]]; }
+  const tags = [];   // 名字最後再畫，才不會被旁邊的頭像蓋住
+  at.forEach((p, i) => {
+    // 超出畫面時沿著飛行方向拉回邊緣，頭像才會留在自己的軌跡上
+    const dx = p[0] - W / 2, dy = p[1] - mid, y0 = (card ? top : 130) + R, y1 = (card ? H - 250 : H - 70) - R;
+    const u = fly ? 1 : Math.min(1, dx ? (W / 2 - R - 24) / Math.abs(dx) : 1, dy > 0 ? (y1 - mid) / dy : dy < 0 ? (mid - y0) / -dy : 1), x = W / 2 + dx * u, y = mid + dy * u;
+    g.save(); g.shadowColor = COLORS[i]; g.shadowBlur = 50; g.fillStyle = COLORS[i]; g.beginPath(); g.arc(x, y, R + 6, 0, 7); g.fill(); g.restore();
+    g.save(); g.beginPath(); g.arc(x, y, R, 0, 7); g.clip(); g.drawImage(people[i].face, x - R, y - R, 2 * R, 2 * R); g.restore();
+    if (!merged || i !== traj.events[0].i && i !== traj.events[0].j) tags.push([nameOf(i), x, y + R + 40]);
+  });
+  for (const a of tags) text(g, ...a, 34, '#fff', 600);
+  if (merged) { const o = traj.events[0]; text(g, `${nameOf(o.i)}＋${nameOf(o.j)}`, clamp((at[o.i][0] + at[o.j][0]) / 2, 220, W - 220), at[o.i][1] + R + 40, 34, '#fff', 600); }
+  if (!card) text(g, `第 ${Math.floor(Math.min(t, out.t))} 年`, W / 2, 76, 52, '#e8ecf4', 600);
+}
+let cam = null;
+function text(g, s, x, y, size, color, weight = 500, max = W - 100) {
+  do g.font = `${weight} ${size}px ${FONT}`; while (g.measureText(s).width > max && (size -= 2) > 20);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 8; g.lineJoin = 'round'; g.strokeStyle = 'rgba(4,5,10,.85)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
+}
+function result() {
+  const { out, traj } = run, y = Math.max(1, Math.round(out.t)), o = [0, 1, 2].filter(i => i !== out.who);
+  if (out.type === 'escape') return [`${nameOf(out.who)}被甩出去了`, `撐了 ${y} 年，留下${nameOf(o[0])}和${nameOf(o[1])}互相繞圈`];
+  const e = traj.events[0], rest = [0, 1, 2].find(i => i !== e.i && i !== e.j);
+  return [`${nameOf(e.i)}和${nameOf(e.j)}撞成一顆了`, `第 ${y} 年的事，${nameOf(rest)}逃過一劫`];
+}
+function drawCard() {
+  const g = $('stage').getContext('2d'), [a, b] = result(); frame(g, run.out.t + (run.out.type === 'merge' ? .1 : 0), true);
+  for (const [y0, y1, a0, a1] of [[0, 300, 1, 0], [H - 210, H, 0, .95]]) { const l = g.createLinearGradient(0, y0, 0, y1); l.addColorStop(0, `rgba(4,5,10,${a0})`); l.addColorStop(1, `rgba(4,5,10,${a1})`); g.fillStyle = l; g.fillRect(0, y0, W, y1 - y0); }
+  text(g, a, W / 2, 120, 92, '#ffcc4d', 800); text(g, b, W / 2, 218, 42, '#e8ecf4', 500);
+  text(g, '換你和朋友試試', W / 2, H - 112, 36, '#b8c1d4', 500); text(g, 'sim.momosoft.one', W / 2, H - 58, 50, '#fff', 700);
+}
+
+// ===== 流程 =====
+const link = () => PAGE + '#' + new URLSearchParams({ s: run.seed, a: nameOf(0), b: nameOf(1), c: nameOf(2) });
+function start(seed, why) {
+  cancelAnimationFrame(raf); run = findRun(seed); blob = null; cam = null;
+  window.simStat?.('friends_start', { why, photos: people.filter(p => p.img).length });   // 只記次數，不記名字
+  $('setup').hidden = true; $('play').hidden = false; $('after').hidden = true; $('msg').textContent = ''; scrollTo(0, 0);
+  const g = $('stage').getContext('2d'), { out, traj } = run, speed = out.t / clamp(out.t / 5, 10, 22), end = traj.t.at(-1); let t = 0, last = 0;
+  const tick = now => {
+    t += last ? Math.min(.05, (now - last) / 1000) * speed * (t > out.t && out.type === 'merge' ? .2 : 1) : 0; last = now;
+    if (t < end) { frame(g, t, false); raf = requestAnimationFrame(tick); } else finish();
+  };
+  raf = requestAnimationFrame(tick);
+}
+function finish() {
+  window.simStat?.('friends_result', { type: run.out.type });
+  drawCard(); $('after').hidden = false;
+  $('stage').setAttribute('aria-label', result().join('，'));
+  $('stage').toBlob(b => { blob = b; }, 'image/png');
+}
+$('go').onclick = () => { start(+seedIn || randSeed(), seedIn ? 'friend-link' : 'new'); seedIn = 0; };
+const sayIt = () => say(`${result()[0]}！換你試試 ${link()}`);
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(sayIt()); window.simStat?.('friends_share', { way: 'link' }); $('msg').textContent = '複製好了，貼給朋友就行。'; } catch { prompt(say('複製這段文字'), sayIt()); } };
+$('again').onclick = () => start(randSeed(), 'again');
+$('edit').onclick = () => { $('play').hidden = true; $('setup').hidden = false; $('intro').textContent = '把三個人變成三顆星，放進同一個太空，看重力最後留下誰。'; };
+$('share').onclick = async () => {
+  if (!blob) return;
+  const file = new File([blob], 'three-body.png', { type: 'image/png' }), say = sayIt();
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text: say }); window.simStat?.('friends_share', { way: 'app' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); window.simStat?.('friends_share', { way: 'download' }); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  try { await navigator.clipboard.writeText(say); $('msg').textContent = '圖片已下載，連結也複製好了，貼給朋友就行。'; } catch { $('msg').textContent = '圖片已下載。'; }
+};
+
+addEventListener('hashchange', () => location.reload());
+// 從朋友的連結進來：同樣的名字、同樣的起點，會看到同樣的結局
+let seedIn = 0;
+{ const h = new URLSearchParams(location.hash.slice(1)), s = +h.get('s');
+  if (Number.isInteger(s) && s > 0 && s < 2 ** 31) { seedIn = s; ['a', 'b', 'c'].forEach((k, i) => { const v = [...(h.get(k) ?? '')].slice(0, MAXNAME).join(''); if (v && v !== DEF[i]) { people[i].name = people[i].input.value = v; paintFace(people[i], i); } }); $('intro').textContent = '朋友傳來一場三體，按開始看結局。看完可以換成你們的名字。'; } }
+if (/ Line\//.test(navigator.userAgent)) { const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1'); $('ext').href = u; $('line').hidden = false; }
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // 匿名使用統計，送到頻道自架的 Aptabase。沒有 Cookie，不記錄名字、照片和完整網址。
-//   page_view     { page, from }       from：friend-link（朋友分享的連結）、站內、直接進來，或來源網站的網域
+//   page_view     { page, from, lang }       from：friend-link（朋友分享的連結）、站內、直接進來，或來源網站的網域
 //   sim_time      { page, seconds }    頁面在前景的秒數
 //   video_click   { page }             點了「看影片」
 //   friends_*                          見 ep02/friends.html：開始、結局、分享，只有次數與類型
@@ -23,7 +23,7 @@
   window.simStat = send;
   let from = 'direct'; try { const h = new URL(document.referrer).hostname; from = h === location.hostname ? 'site' : h; } catch { }
   if (page === 'ep02/friends' && /[#&]s=\d/.test(location.hash)) from = 'friend-link';
-  send('page_view', { from });
+  send('page_view', { from, lang: document.documentElement.lang });
   document.addEventListener('click', e => { if (e.target.closest?.('a[href*="youtube.com/watch"]')) send('video_click'); }, true);
   let at = document.hidden ? 0 : performance.now();
   const flush = () => { const s = at ? Math.round((performance.now() - at) / 1000) : 0; at = 0; if (s >= 2) send('sim_time', { seconds: s }); };

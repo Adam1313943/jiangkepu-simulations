@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep12/">
+<script src="../shared/i18n/en/ep12.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Is Pluto's sky falling?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep12/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep12/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep12/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep12/">
+<meta name="description" content="Chase a shadow to measure Pluto's air, then see how nitrogen ice drives the planet's winds like a heartbeat.">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 12｜Is Pluto's sky falling?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep12">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=9HvnzfuPrQ4">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep12/">繁體中文</option><option value="../zh-cn/ep12/">简体中文</option><option value="../en/ep12/" selected>English</option><option value="../ja/ep12/">日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>Is Pluto's sky falling?</h1><p>Chase a shadow to measure Pluto's air, then see how nitrogen ice drives the planet's winds like a heartbeat.</p><p>A simplified simulation to aid understanding. Sizes, colors and speeds are not to scale. Press Space to pause and the arrow keys to change scenes.</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import { ready } from './globe.mjs';
+import { clamp, lerp, smooth, text, C } from './kit.mjs';
+import * as A from './scenes_a.mjs';
+import * as B from './scenes_b.mjs';
+const DRAW = { hook: A.hook, shadow: A.shadow, occult: A.occult, orbit: A.orbitScene, engine: A.engine, charon: B.charon, drop: B.drop, frost: B.frost, siblings: B.siblings, futures: B.futures, outro: B.outro };
+const SCENES = Object.fromEntries(Object.keys(DRAW).map(k => [k, o => ({ kind: k, ...o })]));
+
+// ===== 播放（與第 3~9 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080); const k = pl.def.kind; const zz = 1 + .035 * (.5 - .5 * Math.cos(pl.time * .22)); g.save(); g.translate(960, 500); g.scale(zz, zz); g.translate(-960, -500); DRAW[k](g, pl); g.restore();   // 極慢的鏡頭推移，避免完全靜止
+  if (!['hook', 'outro'].includes(k)) { g.save(); g.font = '600 24px -apple-system, "PingFang TC", sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(255,255,255,.45)'; g.fillText('示意模擬', 1896, 38); g.restore(); }
+  if (k !== 'outro') { const fo = clamp((pl.time - (pl.end - .6)) / .6); if (fo > 0) { g.fillStyle = `rgba(0,0,0,${fo})`; g.fillRect(0, 0, 1920, 1080); } }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = Object.fromEntries(Object.entries({'hook': 6, 'shadow': 10, 'occult': 8, 'orbit': 9, 'engine': 12, 'charon': 6, 'drop': 10, 'frost': 7, 'siblings': 11, 'futures': 9, 'outro': 10}).map(([k, n]) => [k, [...Array.from({ length: n }, (_, i) => ({ t: .2 + i * 6, show: i + 1 })), { t: n * 6 + 1, do: 'end' }]]));
+const resetState = () => {};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["hook","藍色光環"],["shadow","追影子的飛機"],["occult","星光洩漏的祕密"],["orbit","不合理的氣壓"],["engine","會跳動的心"],["charon","漏出去的天空"],["drop","掉下來了？"],["frost","只有兩毫米"],["siblings","別的世界"],["futures","還沒定案"],["outro","一年的一小段"]],
+  make: k => (resetState(), new Player(k, {}, DEMO[k])),
+  draw,
+  ready: ready,
+});
+</script>
+</body>
+</html>

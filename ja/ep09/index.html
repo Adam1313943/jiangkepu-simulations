@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base href="../../ep09/">
+<script src="../shared/i18n/ja/ep09.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>銀河には数千億の星。宇宙人はどこにいる？｜講科普 インタラクティブ・シミュレーション</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep09/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep09/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep09/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep09/">
+<meta name="description" content="ドレイク方程式で文明の数を見積もり、銀河への進出をシミュレーション。答えが1から数百万まで変わる理由を見てみましょう。">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../ja/">← 一覧</a><span class="title">第 9 回｜銀河には数千億の星。宇宙人はどこにいる？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep09">ソースコード</a><a class="yt" href="https://www.youtube.com/watch?v=uEnHHQUFS7A">▶ 動画（中国語）</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep09/">繁體中文</option><option value="../zh-cn/ep09/">简体中文</option><option value="../en/ep09/">English</option><option value="../ja/ep09/" selected>日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>銀河には数千億の星。宇宙人はどこにいる？</h1><p>ドレイク方程式で文明の数を見積もり、銀河への進出をシミュレーション。答えが1から数百万まで変わる理由を見てみましょう。</p><p>理解を助けるための簡略化したシミュレーションです。大きさ・色・速さは実際の比率ではありません。スペースキーで一時停止、左右キーで場面を切り替えます。</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀（與第 6~8 集一致）=====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', RED = '#ff5a6e', MUTE = '#7d8aa6';
+const EARTH = '#4da6ff', VIOLET = '#b39cff', GOLD = '#f0c27a';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// ===== 情境 =====
+const SCENES = {
+  hook:    () => ({ kind: 'hook' }),
+  drake:   () => ({ kind: 'drake' }),
+  transit: () => ({ kind: 'transit' }),
+  settle:  () => ({ kind: 'settle' }),
+  monte:   () => ({ kind: 'monte' }),
+  rare:    () => ({ kind: 'rare' }),
+  filter:  () => ({ kind: 'filter' }),
+  seti:    () => ({ kind: 'seti' }),
+  biosig:  () => ({ kind: 'biosig' }),
+  outro:   () => ({ kind: 'outro' }),
+};
+
+// ===== 播放（與第 3~8 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+const since = (pl, i) => pl.show >= i ? pl.time - (pl.showT[i] ?? 0) : 0;
+
+// ===== 共用繪圖 =====
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true, font = FONT } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${font}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+const hash = i => { let t = Math.imul(i + 0x9E3779B9, 0x85EBCA6B); t ^= t >>> 13; t = Math.imul(t, 0xC2B2AE35); t ^= t >>> 16; return (t >>> 0) / 4294967296; };
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function arrow(g, x0, y0, x1, y1, col, w = 5, dash = false) {
+  g.save(); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = w; if (dash) g.setLineDash([14, 10]);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]);
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - 22 * Math.cos(a - 0.4), y1 - 22 * Math.sin(a - 0.4)); g.lineTo(x1 - 22 * Math.cos(a + 0.4), y1 - 22 * Math.sin(a + 0.4)); g.closePath(); g.fill();
+  g.restore();
+}
+function star(g, x, y, r, col = '#fff', alpha = 1) {
+  g.save(); g.globalAlpha *= alpha;
+  g.fillStyle = col; g.globalAlpha *= 0.3; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
+  g.globalAlpha = alpha; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.restore();
+}
+function glow(g, x, y, r, col, a = 1) {
+  g.save(); const grd = g.createRadialGradient(x, y, 0, x, y, r);
+  grd.addColorStop(0, col); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.globalAlpha = a; g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore();
+}
+const STARS = M.starField(150, 808);
+function nightSky(g, pl, bright = 1) {
+  bg(g, '#070c1c', '#02030a');
+  for (const s of STARS) { const tw = 0.6 + 0.4 * Math.sin(pl.time * 1.5 + s.tw); star(g, s.x * 1920, s.y * 1080, 1 + s.m * 1.6, '#cfe0ff', 0.5 * s.m * tw * bright); }
+}
+
+// 俯視銀河：回傳每顆星的畫面座標，供殖民波等場景共用
+const GAL = M.galaxyField(1500, 909);
+function galaxyPoints(cx, cy, R, rot) {
+  return GAL.map(s => {
+    const a = s.ang + rot + s.rad * 0.0;
+    return { x: cx + Math.cos(a) * s.rad * R, y: cy + Math.sin(a) * s.rad * R * 0.42, rad: s.rad, m: s.m, tw: s.tw, seed: s.seed };
+  });
+}
+function drawGalaxy(g, pl, cx, cy, R, rot, { bright = 1, core = true } = {}) {
+  if (core) glow(g, cx, cy, R * 0.55, 'rgba(120,150,230,0.5)', 0.5 * bright);
+  for (const p of galaxyPoints(cx, cy, R, rot)) {
+    const tw = 0.6 + 0.4 * Math.sin(pl.time * 1.3 + p.tw);
+    const col = p.rad < 0.22 ? '#fff0cf' : (p.seed > 0.85 ? '#bcd2ff' : '#9fb6ea');
+    star(g, p.x, p.y, 1.1 + p.m * 1.7, col, (0.35 + 0.5 * p.m) * tw * bright);
+  }
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'hook') drawHook(g, pl);
+  else if (d.kind === 'drake') drawDrake(g, pl);
+  else if (d.kind === 'transit') drawTransit(g, pl);
+  else if (d.kind === 'settle') drawSettle(g, pl);
+  else if (d.kind === 'monte') drawMonte(g, pl);
+  else if (d.kind === 'rare') drawRare(g, pl);
+  else if (d.kind === 'filter') drawFilter(g, pl);
+  else if (d.kind === 'seti') drawSeti(g, pl);
+  else if (d.kind === 'biosig') drawBiosig(g, pl);
+  else if (d.kind === 'outro') drawOutro(g, pl);
+  if (pl.caption) text(g, pl.caption, 960, 1015, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (['drake', 'transit', 'settle', 'monte', 'rare', 'filter', 'seti', 'biosig'].includes(d.kind)) {
+    g.save(); g.font = `600 26px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillText('示意模型・非真實比例', 1900, 40); g.restore();
+  }
+}
+
+// ===== 1. hook：星海／費米之問 =====
+function drawHook(g, pl) {
+  nightSky(g, pl, 1);
+  const rot = pl.time * 0.03;
+  drawGalaxy(g, pl, 960, 560, 560, rot, { bright: clamp(pl.time / 1.2) });
+  // show2：幾個「文明」亮點閃起又熄滅（沉默）
+  if (pl.show >= 2) {
+    const pts = galaxyPoints(960, 560, 560, rot);
+    for (let i = 0; i < 7; i++) {
+      const p = pts[(i * 193 + 40) % pts.length];
+      const u = (since(pl, 2) * 0.5 + i * 0.37) % 1;
+      const a = Math.sin(Math.PI * u) * clamp(since(pl, 2) / 0.6);
+      glow(g, p.x, p.y, 34, 'rgba(90,224,160,0.9)', a * 0.9);
+      star(g, p.x, p.y, 3, GREEN, a);
+    }
+  }
+  // show3：費米之問
+  if (pl.show >= 3 && pl.show < 4) {
+    const a = appear(pl, 3, 0.6);
+    text(g, '大家都到哪去了？', 960, 980, { size: 66, align: 'center', color: '#fff', alpha: a });
+  }
+  // show4：宇宙尺度——星系海，帶出「我們怎麼可能是唯一」
+  if (pl.show >= 4) {
+    const a = appear(pl, 4, 0.8);
+    text(g, '一兆個星系 × 每個幾千億顆星', 960, 905, { size: 46, align: 'center', color: TEAL, alpha: a });
+    text(g, '我們，怎麼可能是唯一的呢？', 960, 985, { size: 54, align: 'center', color: '#fff', alpha: a });
+  }
+}
+
+// ===== 2. drake：德雷克方程式逐項篩選 =====
+const DRAKE = M.DRAKE;
+function drawDrake(g, pl) {
+  bg(g, '#0a1020', '#04060d');
+  const cx = 660, cy = 540, fieldR = 420;
+  // 一片星點，依 show 階段被篩掉一部分（示意相乘）
+  let keep = 1;
+  if (pl.show >= 2) keep = lerp(1, 0.4, appear(pl, 2, 1.0));
+  if (pl.show >= 3) keep = lerp(0.4, 0.14, appear(pl, 3, 1.0));  // 篩到稀疏但仍可見（代表幾百萬 out of 幾十億）
+  const N = 900;
+  for (let i = 0; i < N; i++) {
+    const a = hash(i) * 6.283, rr = Math.sqrt(hash(i + 7)) * fieldR;
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.9;
+    const survive = hash(i + 3) < keep;
+    const tw = 0.6 + 0.4 * Math.sin(pl.time * 2 + i);
+    if (survive) star(g, x, y, 2.4, i % 11 === 0 ? TEAL : '#bcd2ff', 0.85 * tw);
+    else { const fo = clamp(1 - appear(pl, pl.show, 1.0)); if (fo > 0.02) star(g, x, y, 2, MUTE, 0.25 * fo); }
+  }
+  // 右側：因子逐項流入
+  const rows = [
+    { s: 1, t: 'R✶ × fp　恆星與行星', v: '幾乎每顆星都有行星' },
+    { s: 2, t: 'ne　宜居行星', v: '每顆星約 0.2 顆' },
+    { s: 3, t: 'fl · fi · fc　生命→智慧→訊號', v: '樂觀代入' },
+    { s: 4, t: '× L　文明壽命', v: '最大的未知' },
+  ];
+  let y = 300;
+  for (const r of rows) {
+    if (pl.show < r.s) continue;
+    const a = appear(pl, r.s, 0.5), dx = (1 - a) * 60;
+    text(g, r.t, 1180 + dx, y, { size: 42, color: YELLOW, alpha: a });
+    text(g, r.v, 1180 + dx, y + 44, { size: 30, color: MUTE, alpha: a });
+    y += 128;
+  }
+  // 底部：文明數計數器
+  if (pl.show >= 4) {
+    const a = appear(pl, 4, 1.2);
+    const val = Math.round(lerp(1, 1_000_000, smooth(a)) / 1000) * 1000;
+    text(g, '樂觀估計：銀河該有', 960, 940, { size: 40, align: 'center', color: '#fff', alpha: a });
+    text(g, (a < 0.98 ? val.toLocaleString() : '數百萬') + ' 個文明', 960, 1000, { size: 60, align: 'center', color: GREEN, alpha: a });
+  } else {
+    text(g, '德雷克方程式：把「有幾個文明」拆成一串相乘', 960, 1000, { size: 40, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  }
+}
+
+// ===== 3. transit：凌日光變曲線 + 宜居帶類地球 =====
+function drawTransit(g, pl) {
+  bg(g, '#0a1020', '#04060d');
+  if (pl.show < 2) {
+    // 單一恆星 + 行星凌日
+    const sx = 700, sy = 400, sr = 150;
+    glow(g, sx, sy, sr * 2.2, 'rgba(255,210,120,0.5)', 0.8);
+    g.fillStyle = '#ffd36b'; g.beginPath(); g.arc(sx, sy, sr, 0, 7); g.fill();
+    const phase = (pl.simT * 0.12) % 1;
+    const px = sx + (phase - 0.5) * 2 * (sr + 520);
+    const transiting = Math.abs(px - sx) < sr;
+    g.fillStyle = '#1a2436'; g.beginPath(); g.arc(px, sy, 26, 0, 7); g.fill();
+    // 光變曲線
+    const gx = 300, gy = 760, gw = 1340, gh = 200;
+    g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2;
+    g.strokeRect(gx, gy, gw, gh);
+    text(g, '亮度', gx - 10, gy - 14, { size: 28, color: MUTE, align: 'left' });
+    text(g, '凌日法：行星擋住一點點星光，亮度就掉一下', 960, gy - 16, { size: 32, align: 'center', color: YELLOW, alpha: clamp(pl.time / 0.6) });
+    g.strokeStyle = TEAL; g.lineWidth = 4; g.beginPath();
+    for (let i = 0; i <= gw; i += 3) {
+      const ph = (phase - (gw - i) / gw * 1.0 + 2) % 1;
+      const b = M.transitBrightness(ph);
+      const yy = gy + 24 + (1 - (b - 0.97) / 0.03) * (gh - 48);
+      i === 0 ? g.moveTo(gx + i, yy) : g.lineTo(gx + i, yy);
+    }
+    g.stroke();
+    if (transiting) { star(g, gx + gw, gy + gh - 24, 6, TEAL, 1); }
+  } else {
+    // 宜居帶類地球鋪面
+    text(g, 'Kepler 實測：類地球、在宜居帶的', 960, 150, { size: 44, align: 'center', color: '#fff', alpha: appear(pl, 2, 0.5) });
+    const cols = 10, rows = 6;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c, x = 340 + c * 128, y = 280 + r * 110;
+      const a = clamp(appear(pl, 2, 1.2) * rows * cols - i) ;
+      if (a <= 0) continue;
+      star(g, x, y, 3, '#ffe08a', 0.5 * a);
+      const earthLike = pl.show >= 3 && (i % 5 === 0);
+      if (earthLike) { glow(g, x, y, 26, 'rgba(77,166,255,0.8)', a); g.fillStyle = EARTH; g.beginPath(); g.arc(x, y, 11, 0, 7); g.fill(); }
+    }
+    if (pl.show >= 3) text(g, '約每 5 顆類太陽恆星，就有 1 顆（樂觀估計）', 960, 1000, { size: 44, align: 'center', color: EARTH, alpha: appear(pl, 3, 0.6) });
+  }
+}
+
+// ===== 4. settle：銀河殖民波擴散 + 時間軸 =====
+function drawSettle(g, pl) {
+  nightSky(g, pl, 0.5);
+  const cx = 820, cy = 480, R = 520, rot = pl.time * 0.02;
+  drawGalaxy(g, pl, cx, cy, R, rot, { bright: 0.9 });
+  const pts = galaxyPoints(cx, cy, R, rot);
+  const seed = pts[120];
+  // 殖民泡泡：show2 起擴大
+  let frac = 0;
+  if (pl.show >= 2) {
+    const u = clamp(since(pl, 2) / 7);
+    frac = smooth(u);
+    const bubbleR = frac * R * 1.5;
+    g.strokeStyle = 'rgba(63,224,208,0.6)'; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(seed.x, seed.y, bubbleR, bubbleR * 0.42, 0, 0, 7); g.stroke();
+    for (const p of pts) {
+      const d = Math.hypot(p.x - seed.x, (p.y - seed.y) / 0.42);
+      if (d < bubbleR) { star(g, p.x, p.y, 2.0, TEAL, 0.9); }
+    }
+    glow(g, seed.x, seed.y, 24, 'rgba(63,224,208,0.9)', 0.8);
+  }
+  text(g, '就算只用慢速飛船，一代一代跳……', 960, 120, { size: 40, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  // show3：時間軸對比
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6), bx = 300, by = 980, bw = 1320;
+    g.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(g, bx, by, bw, 26, 13); g.fill();
+    const settleW = bw * 0.08;                        // 殖民 ~10 億年 ≈ 銀河 7–9%
+    g.fillStyle = TEAL; roundRect(g, bx, by, settleW * smooth(clamp(since(pl, 3) / 1.2)), 26, 13); g.fill();
+    text(g, '填滿銀河約 10 億年', bx, by - 16, { size: 30, color: TEAL, alpha: a });
+    text(g, '銀河年齡 136 億年', bx + bw, by - 16, { size: 30, color: MUTE, align: 'right', alpha: a });
+    text(g, '只佔銀河壽命不到一成——對銀河來說是一瞬', 960, by + 70, { size: 38, align: 'center', color: YELLOW, alpha: a });
+  }
+}
+
+// ===== 5. monte：蒙地卡羅 L 敏感度直方圖 =====
+let HIST = null;
+function drawMonte(g, pl) {
+  bg(g, '#0a1020', '#04060d');
+  if (!HIST) HIST = M.monteHistogram();
+  const { counts, lo, hi, bins, max } = HIST;
+  const gx = 300, gy = 820, gw = 1320, gh = 560;
+  text(g, '把德雷克方程式跑一萬遍（L 從一百年掃到十億年）', 960, 150, { size: 42, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  // 軸
+  g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(gx, gy); g.lineTo(gx + gw, gy); g.stroke();
+  const bw = gw / bins;
+  const grow = pl.show >= 2 ? smooth(clamp(since(pl, 2) / 2.2)) : 0;
+  for (let b = 0; b < bins; b++) {
+    const hgt = (counts[b] / max) * gh * grow;
+    const x = gx + b * bw;
+    const logN = lo + (b + 0.5) / bins * (hi - lo);
+    const col = logN < 0.2 ? RED : (logN > 4 ? GREEN : BLUE);
+    g.fillStyle = col; g.globalAlpha = 0.85; roundRect(g, x + 3, gy - hgt, bw - 6, hgt, 4); g.fill(); g.globalAlpha = 1;
+  }
+  // x 軸標籤
+  for (const [lx, lbl] of [[0, '1'], [0.43, '幾千'], [0.72, '幾十萬'], [1.0, '幾百萬']]) {
+    text(g, lbl, gx + lx * gw, gy + 40, { size: 28, color: MUTE, align: 'center' });
+  }
+  text(g, '← 我們就是唯一', gx + 20, gy + 84, { size: 30, color: RED, align: 'left', alpha: grow });
+  text(g, '銀河很熱鬧 →', gx + gw - 20, gy + 84, { size: 30, color: GREEN, align: 'right', alpha: grow });
+  // show3：結論
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6);
+    text(g, '答案從「1」到「幾百萬」——全看一個我們不知道的數：L', 960, 960, { size: 40, align: 'center', color: YELLOW, alpha: a });
+    text(g, 'Nottingham 2020：最可能 36 個，但最近的在 1.7 萬光年外', 960, 1015, { size: 32, align: 'center', color: MUTE, alpha: a });
+  }
+}
+
+// ===== 6. rare：稀有地球保護層 =====
+function drawRare(g, pl) {
+  nightSky(g, pl, 0.4);
+  const ex = 960, ey = 560, er = 120;
+  glow(g, ex, ey, er * 2.4, 'rgba(77,166,255,0.4)', 0.7);
+  g.fillStyle = EARTH; g.beginPath(); g.arc(ex, ey, er, 0, 7); g.fill();
+  g.fillStyle = 'rgba(40,120,80,0.7)'; g.beginPath(); g.arc(ex - 30, ey - 20, 44, 0, 7); g.arc(ex + 44, ey + 36, 30, 0, 7); g.fill();
+  text(g, '地球的「剛剛好」，可能很罕見', 960, 140, { size: 44, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  // show1：木星擋小行星
+  if (pl.show >= 1) {
+    const a = appear(pl, 1, 0.5);
+    const jx = 1560, jy = 300;
+    g.globalAlpha = a; g.fillStyle = ORANGE; g.beginPath(); g.arc(jx, jy, 56, 0, 7); g.fill(); g.globalAlpha = 1;
+    text(g, '木星', jx, jy - 74, { size: 30, color: ORANGE, align: 'center', alpha: a });
+    const u = (pl.simT * 0.2) % 1;
+    const ax = lerp(200, jx - 70, u), ay = lerp(900, jy + 10, u) - Math.sin(u * 3.1) * 120;
+    star(g, ax, ay, 5, RED, a);
+    if (u > 0.9) glow(g, jx, jy, 70, 'rgba(255,154,90,0.8)', a * (1 - (u - 0.9) * 10));
+    text(g, '甩開撞過來的小行星', 1560, jy + 100, { size: 28, color: MUTE, align: 'center', alpha: a });
+  }
+  // show2：月球穩住地軸
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.5);
+    const tilt = 0.4 + Math.sin(pl.time * 0.8) * 0.04;      // 穩定小幅
+    g.save(); g.globalAlpha = a; g.translate(ex, ey); g.rotate(tilt - 0.4);
+    g.strokeStyle = GOLD; g.lineWidth = 4; g.setLineDash([10, 8]);
+    g.beginPath(); g.moveTo(0, -er - 70); g.lineTo(0, er + 70); g.stroke(); g.setLineDash([]); g.restore();
+    const mang = pl.simT * 0.6, mx = ex + Math.cos(mang) * 300, my = ey + Math.sin(mang) * 130;
+    g.globalAlpha = a; g.fillStyle = '#cfd6e2'; g.beginPath(); g.arc(mx, my, 22, 0, 7); g.fill(); g.globalAlpha = 1;
+    text(g, '月球穩住地軸傾角', ex, ey + er + 110, { size: 30, color: GOLD, align: 'center', alpha: a });
+  }
+  // show3：磁場擋太陽風
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.5);
+    g.save(); g.globalAlpha = a * 0.8; g.strokeStyle = TEAL; g.lineWidth = 3;
+    for (let k = 1; k <= 3; k++) { g.beginPath(); g.ellipse(ex, ey, er + 40 + k * 34, er + 70 + k * 44, 0, 0, 7); g.stroke(); }
+    g.restore();
+    for (let i = 0; i < 10; i++) {
+      const u = (pl.simT * 0.5 + i * 0.1) % 1, py = lerp(120, 1000, (i / 10));
+      const px = lerp(120, ex - er - 120, u);
+      star(g, px, py, 3, YELLOW, a * 0.9);
+    }
+    text(g, '磁場擋開太陽風、守住大氣', 400, 1020, { size: 30, color: TEAL, align: 'center', alpha: a });
+  }
+}
+
+// ===== 7. filter：大過濾器漏斗 =====
+function drawFilter(g, pl) {
+  bg(g, '#0a1020', '#04060d');
+  const stages = M.FILTER_STAGES;
+  text(g, '從死物質，到跨星文明——一條很窄的路', 960, 130, { size: 42, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  const topY = 230, botY = 980, cx = 960;
+  const n = stages.length;
+  for (let s = 0; s < n; s++) {
+    if (pl.show < s + 1) continue;
+    const a = appear(pl, s + 1, 0.5);
+    const y = lerp(topY, botY, s / (n - 1));
+    const halfW = lerp(560, 70, s / (n - 1));
+    // 階段橫帶
+    g.globalAlpha = a; g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx - halfW, y); g.lineTo(cx + halfW, y); g.stroke(); g.globalAlpha = 1;
+    // 存活光點
+    const keep = stages[s].keep, dots = Math.round(keep * 180);
+    for (let i = 0; i < dots; i++) {
+      const x = cx + (hash(i + s * 50) - 0.5) * 2 * halfW * 0.92;
+      const jitter = Math.sin(pl.time * 2 + i) * 3;
+      star(g, x, y + jitter, 2.6, s === n - 1 ? GREEN : BLUE, a * 0.9);
+    }
+    text(g, stages[s].label, cx - halfW - 30, y + 8, { size: 34, color: s === n - 1 ? GREEN : '#cfe0ff', align: 'right', alpha: a });
+    if (s > 0) text(g, '大過濾器', cx + halfW + 30, lerp(topY, botY, (s - 0.5) / (n - 1)) + 8, { size: 26, color: RED, align: 'left', alpha: a * 0.8 });
+  }
+  // 「我們在哪？」位置未知
+  if (pl.show >= n) {
+    const a = appear(pl, n, 0.6);
+    const yq = botY - 180 + Math.sin(pl.time * 1.5) * 90;        // 上下游移＝位置未知
+    text(g, '◄ 我們在它身後？還是前方？', cx + 160, yq, { size: 36, color: YELLOW, align: 'left', alpha: a });
+  }
+}
+
+// ===== 8. seti：電波掃描 + 頻譜瀑布 + Wow! =====
+const WATER = [];
+function drawSeti(g, pl) {
+  bg(g, '#0a1020', '#04060d');
+  // 電波望遠鏡（碟）
+  const dx = 320, dy = 520;
+  g.save(); g.translate(dx, dy); g.rotate(Math.sin(pl.time * 0.3) * 0.25);
+  g.strokeStyle = '#cfd6e2'; g.lineWidth = 8; g.beginPath(); g.ellipse(0, 0, 150, 60, 0, Math.PI * 0.08, Math.PI * 0.92, true); g.stroke();
+  g.lineWidth = 5; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 120); g.stroke();
+  g.restore();
+  text(g, '我們也在聽：SETI 掃描天空的電波', 960, 130, { size: 42, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  // 頻譜瀑布
+  const wx = 620, wy = 230, ww = 1040, wh = 680, cols = 64;
+  if (pl.time < 0.05) WATER.length = 0;
+  if (WATER.length === 0 || (pl.show >= 1)) {
+    // 每幀推一列
+    const row = [];
+    for (let c = 0; c < cols; c++) row.push(hash(Math.floor(pl.time * 20) * 97 + c) * 0.5);
+    // Wow! 尖峰：show2 期間某一列某頻道爆高
+    WATER.push(row);
+    if (WATER.length > 40) WATER.shift();
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.2)'; g.lineWidth = 2; g.strokeRect(wx, wy, ww, wh);
+  const rows = WATER.length, rh = wh / 40, cw = ww / cols;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    let v = WATER[r][c];
+    const intensity = clamp(v * 1.6);
+    g.fillStyle = `rgba(${Math.round(60 + intensity * 180)},${Math.round(90 + intensity * 120)},${Math.round(160 + intensity * 60)},${0.25 + intensity * 0.6})`;
+    g.fillRect(wx + c * cw, wy + r * rh, cw + 1, rh + 1);
+  }
+  // Wow! 尖峰（show2 一次性）
+  if (pl.show >= 2) {
+    const u = since(pl, 2);
+    if (u < 2.2) {
+      const col = 42, x = wx + col * cw, y = wy + (rows - Math.round(u * 18)) * rh;
+      if (y > wy && y < wy + wh) { glow(g, x, y, 40, 'rgba(255,204,77,0.9)', clamp(2.2 - u)); text(g, '6EQUJ5', x + 30, y, { size: 30, color: YELLOW, align: 'left' }); }
+    }
+    text(g, '1977「Wow! 訊號」：72 秒的強訊號', 1140, 1000, { size: 36, align: 'center', color: YELLOW, alpha: appear(pl, 2, 0.5) * (pl.show >= 4 ? 0 : 1) });
+  }
+  // show3：再也沒出現
+  if (pl.show >= 3 && pl.show < 4) text(g, '……然後再也沒出現過。至今無解。', 1140, 1050, { size: 34, align: 'center', color: MUTE, alpha: appear(pl, 3, 0.6) });
+  // show4：黑暗森林——望遠鏡改成「廣播」往外發脈衝
+  if (pl.show >= 4) {
+    const a = appear(pl, 4, 0.6);
+    const pr = (pl.time * 130) % 460;
+    g.globalAlpha = a * clamp(1 - pr / 460) * 0.75; g.strokeStyle = RED; g.lineWidth = 3;
+    g.beginPath(); g.arc(dx, dy, 70 + pr, 0, 7); g.stroke(); g.globalAlpha = 1;
+    text(g, '黑暗森林：也許大家都在躲——而我們卻一直在廣播', 1140, 1000, { size: 36, align: 'center', color: RED, alpha: a });
+  }
+}
+
+// ===== 9. biosig：K2-18b 大氣光譜 DMS =====
+function drawBiosig(g, pl) {
+  nightSky(g, pl, 0.4);
+  // 系外行星 + 大氣環
+  const px = 430, py = 320, pr = 112;
+  glow(g, px, py, pr * 1.8, 'rgba(120,180,255,0.4)', 0.7);
+  g.fillStyle = '#5a7bb0'; g.beginPath(); g.arc(px, py, pr, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(180,210,255,0.7)'; g.lineWidth = 10; g.beginPath(); g.arc(px, py, pr + 14, 0, 7); g.stroke();
+  text(g, '不只聽訊號，也「聞」行星的大氣', 960, 130, { size: 42, align: 'center', color: '#fff', alpha: clamp(pl.time / 0.6) });
+  text(g, 'K2-18b', px, py + pr + 60, { size: 34, color: EARTH, align: 'center' });
+  // 光譜：一條帶吸收凹陷的曲線
+  const sx = 940, sy = 760, sw = 780, sh = 300;
+  g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2; g.strokeRect(sx, sy - sh, sw, sh);
+  text(g, '穿過大氣的光譜', sx, sy - sh - 16, { size: 30, color: MUTE, align: 'left' });
+  const drawn = pl.show >= 1 ? clamp(since(pl, 1) / 1.5) : clamp(pl.time / 1.5);
+  g.strokeStyle = TEAL; g.lineWidth = 4; g.beginPath();
+  for (let i = 0; i <= sw * drawn; i += 3) {
+    const u = i / sw;
+    let yy = sy - sh * 0.6 + Math.sin(u * 20) * 6;
+    const dip = Math.exp(-Math.pow((u - 0.62) / 0.05, 2)) * sh * 0.42;   // DMS 吸收
+    yy += dip;
+    i === 0 ? g.moveTo(sx, yy) : g.lineTo(sx + i, yy);
+  }
+  g.stroke();
+  if (pl.show >= 2 && drawn > 0.9) {
+    const a = appear(pl, 2, 0.5);
+    const dx = sx + sw * 0.62;
+    arrow(g, dx, sy - sh - 6, dx, sy - sh * 0.18, YELLOW, 4, true);
+    text(g, '二甲基硫 DMS', dx, sy - sh - 20, { size: 30, color: YELLOW, align: 'center', alpha: a });
+    text(g, '（地球上幾乎只有生命會製造）', dx, sy + 40, { size: 26, color: MUTE, align: 'center', alpha: a });
+  }
+  // 信心儀表 3σ / 5σ（左下淨空區）
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6), mx = 180, mw = 560, my = 890;
+    text(g, '這個訊號的信心', mx, my - 34, { size: 32, color: '#fff', align: 'left', alpha: a });
+    g.globalAlpha = a; g.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(g, mx, my, mw, 30, 15); g.fill();
+    const fill = 3 / 5 * smooth(clamp(since(pl, 3) / 1.2));
+    g.fillStyle = ORANGE; roundRect(g, mx, my, mw * fill, 30, 15); g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = GREEN; g.lineWidth = 3; g.beginPath(); g.moveTo(mx + mw, my - 14); g.lineTo(mx + mw, my + 44); g.stroke();
+    text(g, '只有 3σ', mx + mw * 0.6 - 6, my + 70, { size: 30, color: ORANGE, align: 'center', alpha: a });
+    text(g, '5σ 門檻', mx + mw, my + 70, { size: 30, color: GREEN, align: 'right', alpha: a });
+    text(g, '還不夠確定，也可能是非生命的化學', mx, my - 90, { size: 32, color: MUTE, align: 'left', alpha: a });
+  }
+}
+
+// ===== 10. outro：拉遠回安靜銀河 + 藍點地球 =====
+function drawOutro(g, pl) {
+  nightSky(g, pl, 1);
+  const zoom = lerp(1.3, 0.7, smooth(clamp(pl.time / 5)));
+  drawGalaxy(g, pl, 960, 560, 560 * zoom, pl.time * 0.015, { bright: 1 });
+  // 藍點地球
+  const bx = 960 + 300 * zoom, by = 560 + 60 * zoom;
+  const tw = 0.7 + 0.3 * Math.sin(pl.time * 2);
+  glow(g, bx, by, 26, 'rgba(77,166,255,0.9)', 0.8 * tw);
+  star(g, bx, by, 4, EARTH, tw);
+  if (pl.show >= 1) text(g, '一顆藍點，孤懸在沉默的銀河裡', 960, 980, { size: 48, align: 'center', color: '#fff', alpha: appear(pl, 1, 0.8) });
+  // 片尾最後 2.5 秒淡出到黑，收得乾淨、留結束畫面空間
+  const fo = clamp((pl.time - (pl.end - 2.5)) / 2.5);
+  if (fo > 0) { g.fillStyle = `rgba(0,0,0,${fo})`; g.fillRect(0, 0, 1920, 1080); }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = {
+  hook:    [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 8, show: 3 }, { t: 14, show: 4 }, { t: 19, do: 'end' }],
+  drake:   [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 6, show: 3 }, { t: 9, show: 4 }, { t: 14, do: 'end' }],
+  transit: [{ t: 0.3, show: 1 }, { t: 6, show: 2 }, { t: 9, show: 3 }, { t: 13, do: 'end' }],
+  settle:  [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 9, show: 3 }, { t: 14, do: 'end' }],
+  monte:   [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 8, show: 3 }, { t: 13, do: 'end' }],
+  rare:    [{ t: 0.3, show: 1 }, { t: 4, show: 2 }, { t: 8, show: 3 }, { t: 13, do: 'end' }],
+  filter:  [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 3.5, show: 3 }, { t: 5, show: 4 }, { t: 6.5, show: 5 }, { t: 12, do: 'end' }],
+  seti:    [{ t: 0.3, show: 1 }, { t: 4, show: 2 }, { t: 8, show: 3 }, { t: 14, show: 4 }, { t: 19, do: 'end' }],
+  biosig:  [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 7, show: 3 }, { t: 12, do: 'end' }],
+  outro:   [{ t: 0.5, show: 1 }, { t: 6, do: 'end' }],
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["hook","費米之問"],["drake","德雷克方程式"],["transit","凌日與宜居帶"],["settle","殖民波填滿銀河"],["monte","把方程式跑很多遍"],["rare","稀有地球"],["filter","大過濾器"],["seti","聽見 Wow! 訊號"],["biosig","聞一聞系外行星"],["outro","收尾"]],
+  make: k => (HIST = null, WATER.length = 0, new Player(k, {}, DEMO[k])),
+  draw,
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep04/">
+<script src="../shared/i18n/en/ep04.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can weight-loss shots cause blindness?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep04/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep04/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep04/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep04/">
+<meta name="description" content="The natural fullness signal lasts minutes. How does the drug last a week? Why does weight loss plateau, then reverse after stopping?">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 4｜Can weight-loss shots cause blindness?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep04">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=M4Ab5EXH1nk">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep04/">繁體中文</option><option value="../zh-cn/ep04/">简体中文</option><option value="../en/ep04/" selected>English</option><option value="../ja/ep04/">日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>Can weight-loss shots cause blindness?</h1><p>The natural fullness signal lasts minutes. How does the drug last a week? Why does weight loss plateau, then reverse after stopping?</p><p>A simplified simulation to aid understanding. Sizes, colors and speeds are not to scale. Press Space to pause and the arrow keys to change scenes.</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀 =====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', MUTE = '#7d8aa6';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// ===== 情境 =====
+// kind：hormone（天然 GLP-1，模擬時間單位＝分鐘）、pk（藥物濃度，天）、weight（體重，天）、card（字卡）
+const SCENES = {
+  hormone: o => ({ kind: 'hormone', mol: M.hormoneRun({ n: o.n ?? 360, seed: 11, releaseMin: o.meal ?? 1, releaseDur: 5 }), tMax: o.tMax ?? 20 }),
+  // fixedMg：每週固定劑量（不加量），用來說明「累積、4～5 週穩定」
+  pk: o => ({ kind: 'pk', weeks: o.weeks ?? 24, fixedMg: o.fixedMg ?? 0 }),
+  weight: o => {
+    const weeks = o.weeks ?? 100, stopWeek = o.stopWeek ?? Infinity;
+    return { kind: 'weight', weeks, stopWeek, run: M.weightRun({ days: weeks * 7, stopWeek }), forces: o.forces !== false,
+      start: (o.startWeek ?? 0) * 7 };   // startWeek：從第幾週開始播（曲線前段直接畫出來）
+  },
+  what: () => ({ kind: 'card', card: 'what' }),
+  mods: () => ({ kind: 'card', card: 'mods' }),
+  side: () => ({ kind: 'card', card: 'side' }),
+  lean: () => ({ kind: 'card', card: 'lean' }),
+  regain: () => ({ kind: 'card', card: 'regain' }),
+  fda: () => ({ kind: 'card', card: 'fda' }),
+};
+
+// ===== 播放 =====
+// script 事件（t 為影片秒數）：
+//   { t, speed: 每秒幾單位模擬時間, ramp?: 秒 }   { t, show: n }（第幾項出現，只增不減）
+//   { t, caption: '文字' | null }   { t, do: 'end' }
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) {
+    const s = this.speed;
+    return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to;
+  }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) {
+    this.time = t;
+    this.fire(t);
+    this.simT += this.curSpeed(t) * dt;
+  }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true } = {}) {
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${FONT}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+function axes(g, x0, y0, x1, y1) {
+  g.strokeStyle = 'rgba(160,175,205,0.5)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'hormone') drawHormone(g, pl, d);
+  else if (d.kind === 'pk') drawPK(g, pl, d);
+  else if (d.kind === 'weight') drawWeight(g, pl, d);
+  else drawCard(g, pl, d.card);
+  if (pl.caption) text(g, pl.caption, 960, 1000, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (d.kind !== 'card') {
+    g.save(); g.font = `600 30px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText('示意模型・非真實比例', 1890, 1050); g.restore();
+  }
+}
+
+// ===== A：天然 GLP-1（分鐘）=====
+function drawHormone(g, pl, d) {
+  const t = pl.simT;
+  bg(g, '#1a0d16', '#0b060c');
+  // 血管區（左）＋腸道細胞（下）
+  const L = 60, R = 1130, T = 150, B = 860;
+  g.fillStyle = 'rgba(120,30,50,0.25)'; g.fillRect(L, T, R - L, B - T);
+  text(g, '血液', L + 20, T + 50, { size: 38, color: '#ff9fb0', weight: 600 });
+  for (let i = 0; i < 18; i++) {
+    const x = L + (i + 0.5) * (R - L) / 18;
+    g.fillStyle = '#c86a7c'; g.beginPath(); g.roundRect(x - 26, B + 8, 52, 88, 18); g.fill();
+    g.fillStyle = '#8a3d4f'; g.beginPath(); g.arc(x, B + 58, 12, 0, 6.2832); g.fill();
+  }
+  text(g, '腸道細胞：吃完飯，釋放 GLP-1', (L + R) / 2, B + 150, { size: 36, align: 'center', color: '#ffc2cc', weight: 600 });
+  // 分子
+  const alive = [];
+  for (const m of d.mol) {
+    if (t < m.rel) continue;
+    const age = t - m.rel;
+    const x = L + 30 + m.x * (R - L - 60) + Math.sin(age * 1.7 + m.y * 9) * 30 * m.vx * 2;
+    const rise = Math.min(1, age / 1.2);
+    const y = B - 20 - rise * (60 + m.y * (B - T - 140)) + Math.cos(age * 1.3 + m.x * 7) * 18;
+    if (t < m.die) { alive.push([x, y]); continue; }
+    const a = t - m.die;
+    if (a < 0.5) {     // 被酵素剪斷：白光一閃，兩半散開淡出
+      const u = a / 0.5;
+      g.globalAlpha = 1 - u;
+      g.fillStyle = u < 0.25 ? '#fff' : '#8a7cff';
+      for (const s of [-1, 1]) { g.beginPath(); g.arc(x + s * 14 * u, y - 4 * u, 6 * (1 - 0.5 * u), 0, 6.2832); g.fill(); }
+      g.globalAlpha = 1;
+    }
+  }
+  g.globalCompositeOperation = 'lighter';
+  for (const [x, y] of alive) {
+    const grd = g.createRadialGradient(x, y, 0, x, y, 22);
+    grd.addColorStop(0, TEAL); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, 22, 0, 6.2832); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#e8fffb';
+  for (const [x, y] of alive) { g.beginPath(); g.arc(x, y, 6, 0, 6.2832); g.fill(); }
+  // 曲線（右）：血液中的 GLP-1 數量
+  const cx0 = 1240, cx1 = 1860, cy0 = 230, cy1 = 760;
+  text(g, '血液中的 GLP-1', (cx0 + cx1) / 2, 150, { size: 40, align: 'center' });
+  axes(g, cx0, cy0, cx1, cy1);
+  const count = tt => d.mol.reduce((n, m) => n + (tt >= m.rel && tt < m.die ? 1 : 0), 0);
+  let peak = 0; for (let tt = 0; tt <= d.tMax; tt += 0.1) peak = Math.max(peak, count(tt));
+  const X = tt => cx0 + (cx1 - cx0) * tt / d.tMax, Y = n => cy1 - (cy1 - cy0) * n / (peak * 1.15);
+  g.strokeStyle = TEAL; g.lineWidth = 5; g.beginPath();
+  for (let tt = 0; tt <= Math.min(t, d.tMax); tt += 0.05) { const x = X(tt), y = Y(count(tt)); tt === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+  for (let m = 0; m <= d.tMax; m += 5) text(g, `${m}`, X(m), cy1 + 44, { size: 30, align: 'center', color: '#9fb3d9', shadow: false });
+  text(g, '分鐘', cx1, cy1 + 90, { size: 30, align: 'right', color: '#9fb3d9', shadow: false });
+  text(g, `經過 ${Math.min(t, d.tMax).toFixed(1)} 分鐘`, cx0, 860, { size: 40, color: '#e8ecf4' });
+  text(g, '約 2 分鐘就被分解一半', cx0, 930, { size: 42, color: YELLOW, alpha: appear(pl, 1) });
+}
+
+// ===== B：一週一針的藥物濃度（天）=====
+function drawPK(g, pl, d) {
+  const day = pl.simT;
+  bg(g);
+  const x0 = 170, x1 = 1820, y0 = 300, y1 = 820, wk = d.weeks;
+  const X = dd => x0 + (x1 - x0) * dd / (wk * 7), Y = c => y1 - (y1 - y0) * c / 1.3;
+  text(g, '血液中的藥物濃度（一週打一針）', 960, 110, { size: 52, align: 'center', weight: 800 });
+  text(g, '天然 GLP-1：半衰期約 2 分鐘　→　藥物：半衰期約 1 週', 960, 190, { size: 40, align: 'center', color: YELLOW, alpha: appear(pl, 1) });
+  axes(g, x0, y0, x1, y1);
+  // 穩定區參考線
+  g.setLineDash([10, 10]); g.strokeStyle = 'rgba(88,224,160,0.45)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0, Y(1)); g.lineTo(x1, Y(1)); g.stroke(); g.setLineDash([]);
+  text(g, '穩定後的平均', x1 - 8, Y(1) - 14, { size: 28, align: 'right', color: GREEN, shadow: false, alpha: appear(pl, 3) });
+  // 劑量階梯
+  const doses = d.fixedMg ? [[0, d.fixedMg]] : M.DOSES;
+  for (let i = 0; i < doses.length; i++) {
+    const [w, mg] = doses[i], wEnd = i + 1 < doses.length ? doses[i + 1][0] : wk;
+    if (day < w * 7) break;
+    const xa = X(w * 7), xb = X(Math.min(wEnd * 7, day));
+    g.fillStyle = `rgba(111,168,255,${d.fixedMg ? 0.5 : 0.18 + 0.12 * i})`; g.fillRect(xa, y1 + 70, xb - xa, 44);
+    text(g, `${mg} mg`, (xa + X(wEnd * 7)) / 2, y1 + 104, { size: 30, align: 'center', color: '#cfe0ff', shadow: false, alpha: clamp((day - w * 7) / 5) });
+  }
+  text(g, '劑量', x0 - 20, y1 + 104, { size: 30, align: 'right', color: '#9fb3d9', shadow: false });
+  // 注射記號
+  for (let k = 0; k * 7 <= Math.min(day, wk * 7); k++) {
+    const x = X(k * 7), a = clamp((day - k * 7) / 1.5);
+    g.globalAlpha = a; g.fillStyle = YELLOW;
+    g.beginPath(); g.moveTo(x, y1 + 8); g.lineTo(x - 9, y1 + 30); g.lineTo(x + 9, y1 + 30); g.fill(); g.globalAlpha = 1;
+  }
+  for (let w = 0; w <= wk; w += wk > 12 ? 4 : 1) text(g, `${w}`, X(w * 7), y1 + 170, { size: 28, align: 'center', color: '#9fb3d9', shadow: false });
+  text(g, '週', x1 + 40, y1 + 170, { size: 28, align: 'left', color: '#9fb3d9', shadow: false });
+  // 曲線
+  g.strokeStyle = BLUE; g.lineWidth = 5; g.beginPath();
+  const end = Math.min(day, wk * 7);
+  const C = dd => M.conc(dd, Infinity, 1, d.fixedMg);
+  for (let dd = 0; dd <= end; dd += 0.1) { const x = X(dd), y = Y(C(dd)); dd === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+  if (end > 0) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(end), Y(C(end)), 9, 0, 6.2832); g.fill(); }
+  text(g, `第 ${Math.floor(end / 7) + 1} 週`, x0 + 20, y0 - 20, { size: 40 });
+  text(g, d.fixedMg ? '上一針還沒消失，下一針又疊上來' : '實際用藥：每 4 週加一次劑量', 960, 270, { size: 38, align: 'center', color: '#cfe0ff', alpha: appear(pl, 2) });
+}
+
+// ===== C：體重模型（天）=====
+function drawWeight(g, pl, d) {
+  const day = Math.min(pl.simT, d.weeks * 7);
+  bg(g);
+  const s = d.run[Math.floor(day)];
+  const x0 = 140, x1 = 1180, y0 = 170, y1 = 700;
+  const X = dd => x0 + (x1 - x0) * dd / (d.weeks * 7), Y = p => y0 + (y1 - y0) * (-p) / 20;   // 0% 到 −20%
+  text(g, '體重變化（以 100 公斤的人為例）', x0, 110, { size: 44, weight: 800 });
+  axes(g, x0, y0, x1, y1);
+  for (const p of [0, -5, -10, -15, -20]) {
+    text(g, `${p}%`, x0 - 16, Y(p) + 10, { size: 28, align: 'right', color: '#9fb3d9', shadow: false });
+    if (p) { g.strokeStyle = 'rgba(160,175,205,0.12)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x0, Y(p)); g.lineTo(x1, Y(p)); g.stroke(); }
+  }
+  const step = d.weeks > 60 ? 20 : 10;
+  for (let w = 0; w <= d.weeks; w += step) text(g, `${w}`, X(w * 7), y1 + 40, { size: 28, align: 'center', color: '#9fb3d9', shadow: false });
+  text(g, '週', x1, y1 + 80, { size: 28, align: 'right', color: '#9fb3d9', shadow: false });
+  // 停藥線
+  if (isFinite(d.stopWeek) && day >= d.stopWeek * 7) {
+    const xs = X(d.stopWeek * 7);
+    g.setLineDash([8, 8]); g.strokeStyle = 'rgba(255,154,90,0.8)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(xs, y0); g.lineTo(xs, y1); g.stroke(); g.setLineDash([]);
+    text(g, '停藥', xs + 12, y0 + 40, { size: 36, color: ORANGE });
+  }
+  // 體重曲線
+  g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath();
+  for (let dd = 0; dd <= day; dd++) { const r = d.run[dd]; const x = X(dd), y = Y((r.W / M.W0 - 1) * 100); dd === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+  g.fillStyle = YELLOW; g.beginPath(); g.arc(X(day), Y((s.W / M.W0 - 1) * 100), 11, 0, 6.2832); g.fill();
+  // 藥物濃度（下方小圖）
+  const cy0 = 790, cy1 = 900;
+  text(g, '藥物濃度', x0 - 16, cy0 + 60, { size: 28, align: 'right', color: '#9fb3d9', shadow: false });
+  g.fillStyle = 'rgba(111,168,255,0.12)'; g.fillRect(x0, cy0, x1 - x0, cy1 - cy0);
+  g.fillStyle = 'rgba(111,168,255,0.7)'; g.beginPath(); g.moveTo(x0, cy1);
+  for (let dd = 0; dd <= day; dd++) g.lineTo(X(dd), cy1 - (cy1 - cy0) * Math.min(1.3, d.run[dd].c) / 1.3);
+  g.lineTo(X(day), cy1); g.fill();
+  // 右側：體重數字與兩股力量
+  const px = 1290;
+  text(g, `${s.W.toFixed(1)} 公斤`, px, 230, { size: 84, weight: 900 });
+  text(g, `${((s.W / M.W0 - 1) * 100).toFixed(1)}%`, px, 310, { size: 50, color: '#cfe0ff' });
+  if (d.forces) {
+    const max = M.DMAX * 1.15, bw = 520;
+    text(g, '藥物壓低食慾', px, 430, { size: 38, color: BLUE });
+    g.fillStyle = 'rgba(111,168,255,0.15)'; g.fillRect(px, 450, bw, 44);
+    g.fillStyle = BLUE; g.fillRect(px, 450, bw * Math.min(1, s.D / max), 44);
+    text(g, '身體反抗：更餓、消耗變少', px, 580, { size: 38, color: ORANGE });
+    g.fillStyle = 'rgba(255,154,90,0.15)'; g.fillRect(px, 600, bw, 44);
+    g.fillStyle = ORANGE; g.fillRect(px, 600, bw * Math.min(1, s.back / max), 44);
+    const tie = Math.abs(s.gap) < M.DMAX * 0.05 && s.back > M.DMAX * 0.2;
+    const [msg, col] = tie ? ['兩股力量打平 → 體重停住', GREEN]
+      : s.gap < 0 ? ['吃的比消耗少 → 體重下降', BLUE] : s.back > M.DMAX * 0.02 ? ['吃的比消耗多 → 體重回升', ORANGE] : ['', '#fff'];
+    text(g, msg, px, 760, { size: 42, color: col, weight: 800 });
+  }
+}
+
+// ===== 字卡 =====
+function person(g, x, y, col, s = 1) {
+  g.fillStyle = col;
+  g.beginPath(); g.arc(x + 20 * s, y + 10 * s, 10 * s, 0, 6.2832); g.fill();
+  g.beginPath(); g.roundRect(x + 6 * s, y + 24 * s, 28 * s, 28 * s, [12 * s, 12 * s, 4 * s, 4 * s]); g.fill();
+}
+function src(g, s) { text(g, s, 960, 1055, { size: 26, align: 'center', color: MUTE, shadow: false }); }
+
+function drawCard(g, pl, card) {
+  bg(g);
+  if (card === 'what') {
+    text(g, '瘦瘦針', 960, 300, { size: 140, align: 'center', weight: 900, alpha: appear(pl, 1) });
+    text(g, '＝ GLP-1 類藥物', 960, 430, { size: 80, align: 'center', weight: 800, color: YELLOW, alpha: appear(pl, 1) });
+    text(g, '原本：用來治療糖尿病', 960, 600, { size: 58, align: 'center', alpha: appear(pl, 2) });
+    text(g, '後來：陸續被核准用來減重', 960, 700, { size: 58, align: 'center', alpha: appear(pl, 3) });
+    text(g, '常見藥物：semaglutide（週纖達、胰妥讚）、tirzepatide（猛健樂）等', 960, 900, { size: 34, align: 'center', color: '#9fb3d9', alpha: appear(pl, 1) });
+  } else if (card === 'mods') {
+    text(g, '把 GLP-1 改了兩個地方', 960, 130, { size: 64, align: 'center', weight: 900 });
+    // 胺基酸鏈
+    const n = 31, x0 = 220, dx = 48, y = 420;
+    for (let i = 0; i < n; i++) {
+      const x = x0 + i * dx;
+      const hot = i === 7 && pl.show >= 1, tail = i === 25 && pl.show >= 2;
+      g.fillStyle = hot ? YELLOW : tail ? GREEN : '#5b7bb8';
+      g.beginPath(); g.arc(x, y, 20, 0, 6.2832); g.fill();
+      if (i) { g.strokeStyle = '#3a4a6a'; g.lineWidth = 6; g.beginPath(); g.moveTo(x - dx + 20, y); g.lineTo(x - 20, y); g.stroke(); }
+    }
+    const a1 = appear(pl, 1), a2 = appear(pl, 2);
+    if (a1) {
+      const x = x0 + 7 * dx;
+      g.globalAlpha = a1; g.strokeStyle = YELLOW; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y - 28); g.lineTo(x, y - 120); g.stroke(); g.globalAlpha = 1;
+      text(g, '① 換掉這一個：酵素剪不動', x - 20, y - 140, { size: 44, color: YELLOW, alpha: a1 });
+    }
+    if (a2) {
+      const x = x0 + 25 * dx;
+      g.globalAlpha = a2; g.strokeStyle = GREEN; g.lineWidth = 7; g.beginPath(); g.moveTo(x, y + 22);
+      for (let k = 1; k <= 6; k++) g.lineTo(x + (k % 2 ? 22 : -22), y + 22 + k * 30);
+      g.stroke();
+      // 白蛋白
+      g.fillStyle = 'rgba(111,168,255,0.35)'; g.beginPath(); g.ellipse(x, y + 330, 220, 120, 0, 0, 6.2832); g.fill();
+      g.globalAlpha = 1;
+      text(g, '白蛋白', x, y + 345, { size: 44, align: 'center', color: '#cfe0ff', alpha: a2 });
+      text(g, '② 接一條脂肪酸尾巴：', 220, y + 230, { size: 44, color: GREEN, alpha: a2 });
+      text(g, '黏在白蛋白上，不容易被腎臟過濾', 220, y + 300, { size: 44, color: GREEN, alpha: a2 });
+    }
+    text(g, '半衰期：2 分鐘 → 約 1 週', 960, 960, { size: 66, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 3) });
+    src(g, '資料：Lau et al., J Med Chem 2015（semaglutide 的設計）');
+  } else if (card === 'side') {
+    if (pl.show < 3) {
+      text(g, '每 100 個人，有幾個人會噁心呢？', 960, 120, { size: 58, align: 'center', weight: 800 });
+      const groups = [{ x: 150, label: '用藥', n: 44, i: 1 }, { x: 1010, label: '安慰劑', n: 16, i: 2 }];
+      for (const gr of groups) {
+        const a = appear(pl, gr.i, 2);
+        text(g, gr.label, gr.x + 380, 220, { size: 50, align: 'center', alpha: pl.show >= gr.i ? 1 : 0.35 });
+        for (let q = 0; q < 100; q++) {
+          const cx = gr.x + 40 + (q % 10) * 76, cy = 300 + Math.floor(q / 10) * 66;
+          person(g, cx, cy, q < gr.n && q < 100 * smooth(a) ? ORANGE : '#2a3245');
+        }
+        if (a > 0.5) text(g, `${gr.n} 人`, gr.x + 380, 990, { size: 64, align: 'center', weight: 900, color: ORANGE, alpha: clamp((a - 0.5) * 2) });
+      }
+    } else {
+      text(g, '常見的腸胃副作用（%）', 960, 150, { size: 60, align: 'center', weight: 800 });
+      const rows = [['噁心', 16, 44], ['腹瀉', 16, 30], ['嘔吐', 6, 24], ['便秘', 11, 24]];
+      text(g, '安慰劑', 1080, 260, { size: 40, align: 'center', color: '#9fb3d9' });
+      text(g, '用藥', 1380, 260, { size: 40, align: 'center', color: ORANGE });
+      rows.forEach(([k, p, w], i) => {
+        const y = 360 + i * 100;
+        text(g, k, 820, y, { size: 52, align: 'right' });
+        text(g, `${p}`, 1080, y, { size: 52, align: 'center', color: '#9fb3d9' });
+        text(g, `${w}`, 1380, y, { size: 52, align: 'center', color: ORANGE, weight: 900 });
+      });
+      text(g, '最常出現在「加量」的那段時間', 960, 820, { size: 50, align: 'center', color: YELLOW, alpha: appear(pl, 4) });
+      text(g, '較少見：膽結石、胰臟炎等，需要醫生追蹤', 960, 920, { size: 44, align: 'center', alpha: appear(pl, 5) });
+    }
+    src(g, '資料：Wegovy（semaglutide 2.4 mg）美國仿單，成人減重試驗');
+  } else if (card === 'lean') {
+    text(g, '減掉的重量，都是脂肪嗎？', 960, 180, { size: 64, align: 'center', weight: 900 });
+    const a = appear(pl, 1, 1.5), x0 = 260, x1 = 1660, y = 430, h = 150;
+    const fat = 0.61 * smooth(a), lean = 0.39 * smooth(a);
+    g.fillStyle = '#2a3245'; g.fillRect(x0, y, x1 - x0, h);
+    g.fillStyle = YELLOW; g.fillRect(x0, y, (x1 - x0) * fat, h);
+    g.fillStyle = ORANGE; g.fillRect(x0 + (x1 - x0) * 0.61, y, (x1 - x0) * lean, h);
+    text(g, '脂肪 約 6 成', x0 + (x1 - x0) * 0.305, y + 100, { size: 52, align: 'center', color: '#1a1300', shadow: false, alpha: clamp(a * 2 - 1) });
+    text(g, '非脂肪 約 4 成', x0 + (x1 - x0) * 0.805, y + 100, { size: 48, align: 'center', color: '#1a0a00', shadow: false, alpha: clamp(a * 2 - 1) });
+    text(g, '非脂肪組織：包括肌肉、水分等', 960, 760, { size: 46, align: 'center', alpha: appear(pl, 2) });
+    src(g, '資料：STEP 1 身體組成子研究（140 人，DXA 測量；脂肪 −19.3%、非脂肪 −9.7%）');
+  } else if (card === 'regain') {
+    if (pl.show < 3) {
+      text(g, '停藥一年後，體重怎麼了呢？', 960, 140, { size: 60, align: 'center', weight: 900 });
+      const x0 = 360, y0 = 300, scale = 28;     // 每 1% 幾像素
+      const bars = [['停藥時（第 68 週）', -17.3, 1], ['停藥一年後（第 120 週）', -5.6, 2]];
+      g.strokeStyle = 'rgba(160,175,205,0.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0 - 20, y0); g.lineTo(1660, y0); g.stroke();
+      text(g, '原本體重', x0 - 30, y0 + 10, { size: 32, align: 'right', color: '#9fb3d9' });
+      bars.forEach(([lab, v, i], k) => {
+        const a = appear(pl, i, 1.2), x = 620 + k * 560;
+        g.fillStyle = k ? ORANGE : BLUE; g.fillRect(x, y0, 260, -v * scale * smooth(a));
+        text(g, `${v}%`, x + 130, y0 - v * scale * smooth(a) + 60, { size: 56, align: 'center', weight: 900, alpha: a });
+        text(g, lab, x + 130, 900, { size: 38, align: 'center', alpha: a });
+      });
+      text(g, '減掉的重量，回來了大約三分之二', 960, 990, { size: 46, align: 'center', color: YELLOW, alpha: appear(pl, 2, 1) * clamp((pl.time - (pl.showT[2] ?? 0) - 1.2) / 0.5) });
+      src(g, '資料：STEP 1 延伸研究（327 人，探索性分析；Diabetes Obes Metab 2022）');
+    } else {
+      text(g, '另一種瘦瘦針：繼續用 vs 換成安慰劑', 960, 140, { size: 56, align: 'center', weight: 900 });
+      const y0 = 540, scale = 22;
+      g.strokeStyle = 'rgba(160,175,205,0.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(300, y0); g.lineTo(1660, y0); g.stroke();
+      const bars = [['換成安慰劑', 14.0, 4, ORANGE], ['繼續用藥', -5.5, 5, GREEN]];
+      bars.forEach(([lab, v, i, col], k) => {
+        const a = appear(pl, i, 1.2), x = 560 + k * 560, hgt = -v * scale * smooth(a);
+        g.fillStyle = col; g.fillRect(x, y0, 260, hgt);
+        text(g, `${v > 0 ? '+' : ''}${v.toFixed(1)}%`, x + 130, y0 + hgt + (v > 0 ? -24 : 64), { size: 56, align: 'center', weight: 900, alpha: a });
+        text(g, lab, x + 130, 930, { size: 44, align: 'center', alpha: a });
+      });
+      src(g, '資料：SURMOUNT-4（tirzepatide；第 36 週到第 88 週的體重變化；JAMA 2024）');
+    }
+  } else if (card === 'fda') {
+    text(g, '美國 FDA｜2026 年 11 月 9 日', 960, 130, { size: 52, align: 'center', color: '#9fb3d9', alpha: appear(pl, 1) });
+    const items = [
+      ['要求所有 GLP-1 類藥物，在仿單警告欄位加註', 1],
+      ['可能增加一種罕見眼疾的風險：', 2],
+      ['非動脈炎性前部缺血性視神經病變（NAION）', 2, YELLOW],
+      ['試驗分析：每 10 萬人用藥一年 6.4 例；對照組 3.8 例', 3],
+      ['原因不完全清楚；動物資料未找到機制', 4],
+      ['一隻眼睛突然、不痛地看不清楚 → 馬上聯絡醫生', 5, ORANGE],
+    ];
+    items.forEach(([s, i, col], k) => text(g, s, 960, 270 + k * 118, { size: k === 2 ? 50 : 48, align: 'center', color: col ?? '#fff', weight: col ? 900 : 700, alpha: appear(pl, i) }));
+    src(g, '資料：FDA Drug Safety Communication（2026-11-09）');
+  }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const view = document.getElementById('view');
+const DEMO = {
+  hormone: [{ t: 0, speed: 1 }, { t: 6, show: 1 }, { t: 22, do: 'end' }],
+  pk: [{ t: 0, speed: 4 }, { t: 1, show: 1 }, { t: 8, show: 2 }, { t: 30, show: 3 }, { t: 44, do: 'end' }],
+  weight: [{ t: 0, speed: 12 }, { t: 60, do: 'end' }],
+  what: [1, 2, 3].map((n, i) => ({ t: 0.5 + i * 1.5, show: n })).concat([{ t: 7, do: 'end' }]),
+  mods: [1, 2, 3].map((n, i) => ({ t: 0.5 + i * 2, show: n })).concat([{ t: 9, do: 'end' }]),
+  side: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 2.5, show: n })).concat([{ t: 15, do: 'end' }]),
+  lean: [{ t: 0.5, show: 1 }, { t: 3, show: 2 }, { t: 6, do: 'end' }],
+  regain: [1, 2, 3, 4].map((n, i) => ({ t: 0.5 + i * 3, show: n })).concat([{ t: 14, do: 'end' }]),
+  fda: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 2, show: n })).concat([{ t: 12, do: 'end' }]),
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["what","它是什麼"],["hormone","天然的 GLP-1"],["mods","改了哪些地方"],["pk","每週一針的藥物濃度"],["weight","體重平台與停藥"],["side","副作用"],["lean","減掉的不只脂肪"],["regain","停藥後的試驗數據"],["fda","監管機關怎麼說"]],
+  make: k => new Player(k, k === 'weight' ? { stopWeek: 68, weeks: 110 } : {}, DEMO[k]),
+  draw,
+});
+</script>
+</body>
+</html>

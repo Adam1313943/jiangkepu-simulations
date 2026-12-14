@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep05/">
+<script src="../shared/i18n/en/ep05.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How do superbugs appear?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep05/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep05/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep05/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep05/">
+<meta name="description" content="A recreation of Harvard's giant petri dish: how do bacteria break through barrier after barrier of antibiotics?">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 5｜How do superbugs appear?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep05">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=ejBzMxeLtB4">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep05/">繁體中文</option><option value="../zh-cn/ep05/">简体中文</option><option value="../en/ep05/" selected>English</option><option value="../ja/ep05/">日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>How do superbugs appear?</h1><p>A recreation of Harvard's giant petri dish: how do bacteria break through barrier after barrier of antibiotics?</p><p>A simplified simulation to aid understanding. Sizes, colors and speeds are not to scale. Press Space to pause and the arrow keys to change scenes.</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀 =====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', RED = '#ff5a6e', MUTE = '#7d8aa6';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+const fmtInt = n => Math.round(n).toLocaleString('en-US');
+
+// 固定的「挑選」種子與時間換算：培養盤情境以「步」為模擬時間，換算成天數時讓主實驗剛好在第 10 天長到中央
+const PLATE_SEED = 5, PLATE_STEPS = 1500;
+const runs = {};
+function plate(levels, seed = PLATE_SEED) {
+  const key = levels + seed;
+  if (!runs[key]) runs[key] = M.plateRun({ seed, steps: PLATE_STEPS, levels: levels === 'jump' ? M.LEVELS_JUMP : M.LEVELS });
+  return runs[key];
+}
+const STEPS_PER_DAY = (seed = PLATE_SEED) => plate('grad', seed).reach[4] / 10;
+
+// ===== 情境 =====
+// kind：growth（分裂，模擬時間＝分鐘）、select（抗生素篩選，模擬時間＝任意單位）、plate（培養盤，模擬時間＝步）、card（字卡）
+const SCENES = {
+  growth: o => ({ kind: 'growth', tMax: o.tMax ?? 480 }),
+  select: () => ({ kind: 'select' }),
+  // levels：grad（有中間濃度）／jump（只有 0 與最高）；labels：一開始就顯示濃度；findings：定序結果的標示
+  plate: o => ({ kind: 'plate', levels: o.levels ?? 'grad', seed: o.seed ?? PLATE_SEED, labels: !!o.labels, findings: !!o.findings, start: o.startStep ?? 0, dayCap: o.dayCap ?? 99 }),
+  history: () => ({ kind: 'card', card: 'history' }),
+  burden: () => ({ kind: 'card', card: 'burden' }),
+  fleming: () => ({ kind: 'card', card: 'fleming' }),
+};
+
+// ===== 播放 =====
+// script 事件（t 為影片秒數）：
+//   { t, speed: 每秒幾單位模擬時間, ramp?: 秒 }   { t, show: n }（第幾項出現，只增不減）
+//   { t, caption: '文字' | null }   { t, do: 'end' }
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) {
+    const s = this.speed;
+    return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to;
+  }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) {
+    this.time = t;
+    this.fire(t);
+    this.simT += this.curSpeed(t) * dt;
+  }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+
+
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true } = {}) {
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${FONT}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+// 簡單雜湊（決定哪幾隻是突變株、死亡時間等；與亂數種子無關，畫面每次相同）
+const hash = i => { let t = Math.imul(i + 0x9E3779B9, 0x85EBCA6B); t ^= t >>> 13; t = Math.imul(t, 0xC2B2AE35); t ^= t >>> 16; return (t >>> 0) / 4294967296; };
+
+// 抗藥等級 → 顏色（0：淡藍白；越抗藥越往黃、橘、紅、洋紅）
+const R_COLORS = [[150, 200, 255], [110, 230, 230], [80, 225, 160], [150, 230, 90], [235, 225, 70], [255, 185, 60], [255, 130, 60], [255, 80, 90], [255, 70, 170], [230, 90, 255]];
+function rColor(r, dim = 1) { const c = R_COLORS[Math.min(9, r)]; return `rgb(${c[0] * dim | 0},${c[1] * dim | 0},${c[2] * dim | 0})`; }
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'growth') drawGrowth(g, pl, d);
+  else if (d.kind === 'select') drawSelect(g, pl, d);
+  else if (d.kind === 'plate') drawPlate(g, pl, d);
+  else drawCard(g, pl, d.card);
+  if (pl.caption) text(g, pl.caption, 960, d.kind === 'plate' ? 1050 : 1000, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (d.kind !== 'card') {
+    g.save(); g.font = `600 26px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText('示意模型・非真實比例', 1900, 40); g.restore();
+  }
+}
+
+// ===== A：分裂（分鐘）=====
+// 細菌排成向日葵螺旋；數量 = 2^(分鐘/20)，畫面最多畫 4096 隻，之後改成整片並放大數字
+function drawGrowth(g, pl, d) {
+  const t = Math.min(pl.simT, d.tMax);
+  bg(g, '#0a1420', '#04070c');
+  const gen = t / 20, count = 2 ** gen;
+  const shown = Math.min(4096, Math.floor(count));
+  const cx = 700, cy = 560;
+  const sp = 440 / Math.sqrt(Math.max(12, shown));            // 數量越多排得越密，整群維持同樣大小
+  const sz = Math.min(34, Math.max(3.2, sp * 0.4));
+  for (let i = 0; i < shown; i++) {
+    const a = i * 2.39996, rr = sp * Math.sqrt(i + 0.5);
+    const x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
+    const mutant = i > 6 && hash(i) < 1 / 200;      // 示意：大約每 200 隻有 1 隻顏色不同（真實比例不同）
+    const born = i >= 2 ** Math.floor(gen) ? clamp((gen - Math.floor(gen)) * 3) : 1;
+    const hiM = mutant && pl.show >= 1;
+    g.fillStyle = hiM ? ORANGE : '#9fd0ff';
+    g.globalAlpha = born;
+    g.beginPath(); g.ellipse(x, y, sz * (hiM ? 2.4 : 1.5), sz * (hiM ? 1.6 : 1), a, 0, 6.2832); g.fill();
+  }
+  g.globalAlpha = 1;
+  // 右側計數
+  const px = 1260;
+  const hh = Math.floor(t / 60), mm = Math.floor(t % 60);
+  text(g, hh ? `${hh} 小時 ${mm} 分` : `${mm} 分鐘`, px, 300, { size: 56, color: '#cfe0ff' });
+  text(g, `${fmtInt(Math.floor(count))} 隻`, px, 420, { size: 92, weight: 900 });
+  text(g, '每 20 分鐘分裂一次（理想條件）', px, 500, { size: 34, color: MUTE });
+  text(g, '複製 DNA 偶爾抄錯 → 突變', px, 680, { size: 44, color: ORANGE, alpha: appear(pl, 1) });
+  text(g, '（顏色不同的是突變株，比例為示意）', px, 740, { size: 30, color: MUTE, alpha: appear(pl, 1) });
+}
+
+// ===== B：抗生素篩選 =====
+// 模擬時間 s：0～1 普通；1 加藥（背景變色）；1～3 不抗藥的陸續死亡；3.5～8 抗藥的從存活點往外長滿
+const SEL = (() => {
+  const cols = 48, rows = 26, cells = [];
+  const survivors = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = y * cols + x;
+    cells.push({ x, y, res: false, die: 1 + 2 * hash(i * 7 + 1) });
+  }
+  for (const [x, y] of [[7, 5], [30, 18], [41, 6], [15, 21]]) { const c = cells[y * cols + x]; c.res = true; survivors.push(c); }
+  for (const c of cells) c.dist = Math.min(...survivors.map(s => Math.hypot(c.x - s.x, c.y - s.y)));
+  return { cols, rows, cells };
+})();
+function drawSelect(g, pl) {
+  const s = pl.simT;
+  bg(g, '#0a1420', '#04070c');
+  const x0 = 120, y0 = 200, cw = 35, ch = 29;
+  // 抗生素（背景淡紅）
+  const drug = clamp((s - 1) / 0.6);
+  g.fillStyle = `rgba(255,70,90,${0.16 * drug})`; g.fillRect(x0 - 30, y0 - 30, SEL.cols * cw + 60, SEL.rows * ch + 60);
+  for (const c of SEL.cells) {
+    const x = x0 + c.x * cw + (c.y % 2) * cw / 2, y = y0 + c.y * ch;
+    let col = null, a = 1;
+    if (c.res) col = ORANGE;
+    else if (s < c.die) col = '#9fd0ff';
+    else if (s < c.die + 0.4) { col = '#55606f'; a = 1 - (s - c.die) / 0.4; }
+    // 重新長滿：抗藥株從存活點往外擴散
+    const regrow = (s - 3.5) * 4.5;
+    if (!c.res && regrow > c.dist) { col = ORANGE; a = clamp(regrow - c.dist); }
+    if (!col) continue;
+    g.globalAlpha = a; g.fillStyle = col;
+    g.beginPath(); g.ellipse(x, y, 13, 9, 0.4, 0, 6.2832); g.fill();
+    if (c.res && s > 3 && s < 3.5 + 0.5) { g.strokeStyle = YELLOW; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 26, 0, 6.2832); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+  text(g, drug > 0 ? '加入抗生素' : '細菌（藍：不抗藥　橘：剛好比較不怕藥）', 960, 120, { size: 50, align: 'center', weight: 800, color: drug > 0 ? RED : '#fff' });
+  const alive = SEL.cells.filter(c => c.res || s < c.die || (s - 3.5) * 4.5 > c.dist).length;
+  text(g, `存活：${alive} 群`, 1800, 140, { size: 40, align: 'right', color: '#cfe0ff' });
+  text(g, '抗生素不是「教」細菌，是把抗藥的「挑」出來', 960, 1000, { size: 44, align: 'center', color: YELLOW, alpha: appear(pl, 1) });
+}
+
+// ===== C、D、E、F：巨型培養盤 =====
+const PX = 60, PY = 150, PW = 1800, PH = 860;          // 培養盤在畫面上的位置
+const cellW = PW / M.NX, cellH = PH / M.NY;
+const plateCache = {};
+let cellCanvas = null;
+function drawPlate(g, pl, d) {
+  const run = plate(d.levels, d.seed);
+  const step = Math.min(Math.max(0, Math.floor(pl.simT)), run.steps);
+  const gen = M.snapshot(run, step, plateCache[d.levels + d.seed] ??= {});
+  bg(g, '#070a12', '#020306');
+  // 各區（藥越濃，底色越紅）
+  for (let b = 0; b < M.BANDS; b++) {
+    const L = run.levels[b], x = PX + b * PW / M.BANDS;
+    g.fillStyle = `rgb(${12 + L * 16},${10 + L * 2},${16 + L * 4})`;
+    g.fillRect(x, PY, PW / M.BANDS + 0.5, PH);
+    if (b) { g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x - 1, PY, 2, PH); }
+  }
+  // 細菌
+  if (!cellCanvas) { cellCanvas = new OffscreenCanvas(M.NX, M.NY); }
+  const cg = cellCanvas.getContext('2d');
+  const img = cg.createImageData(M.NX, M.NY);
+  const hi = d.findings ? findingsMask(pl, run, gen) : null;
+  for (let i = 0; i < gen.length; i++) {
+    const gg = gen[i];
+    if (gg === 255) continue;
+    const c = R_COLORS[Math.min(9, M.gR(gg))];
+    let dim = M.gCost(gg) ? 0.62 : 1;
+    if (hi) dim *= hi[i] ? 1 : 0.22;
+    if (hi && hi[i] === 2) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 235; img.data[i * 4 + 3] = 255; continue; }
+    img.data[i * 4] = c[0] * dim; img.data[i * 4 + 1] = c[1] * dim; img.data[i * 4 + 2] = c[2] * dim; img.data[i * 4 + 3] = 255;
+  }
+  cg.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(cellCanvas, PX, PY, PW, PH);
+  g.imageSmoothingEnabled = true;
+  g.strokeStyle = 'rgba(200,215,240,0.5)'; g.lineWidth = 3; g.strokeRect(PX, PY, PW, PH);
+  // 濃度標籤
+  const la = d.labels ? 1 : appear(pl, 1, 0.8);
+  for (let b = 0; b < M.BANDS; b++) {
+    const L = run.levels[b], x = PX + (b + 0.5) * PW / M.BANDS;
+    const s = L === 0 ? '沒有藥' : `${M.FOLD[L]} 倍`;
+    text(g, s, x, PY - 24, { size: L === 4 ? 40 : 34, align: 'center', color: L === 4 ? RED : L ? '#ffb0b8' : '#cfe0ff', weight: L === 4 ? 900 : 700, alpha: la });
+  }
+  if (!d.labels) text(g, '最中間：能殺死細菌濃度的 3000 倍', 960, PY + PH / 2 + 16, { size: 50, align: 'center', color: '#fff', weight: 900, alpha: appear(pl, 2) * (1 - clamp((pl.simT - 1) / 20)) });
+  // 天數
+  const day = step / STEPS_PER_DAY(d.seed);
+  text(g, `第 ${Math.min(d.dayCap, day).toFixed(1)} 天`, PX, 60, { size: 46, weight: 800, color: '#fff' });
+  if (d.findings && pl.show === 3) {          // 被困住的強者：加上黃色圓圈，單獨一格也看得到
+    const a = clamp((pl.time - (pl.showT[3] ?? 0)) / 0.5);
+    g.strokeStyle = `rgba(255,204,77,${0.95 * a})`; g.lineWidth = 3;
+    for (const i of trapped(run, gen)) {
+      const x = PX + (i % M.NX + 0.5) * cellW, y = PY + (Math.floor(i / M.NX) + 0.5) * cellH;
+      g.beginPath(); g.arc(x, y, 16, 0, 6.2832); g.stroke();
+    }
+  }
+  if (d.findings) drawFindings(g, pl, run, gen);
+}
+
+// 定序結果的標示：show 1 代價與補償、2 校對壞掉、3 被困在後面的強者
+function findingsMask(pl, run, gen) {
+  const k = pl.show;
+  if (k < 1) return null;
+  const N = gen.length, m = new Uint8Array(N);
+  if (k === 1) { for (let i = 0; i < N; i++) if (gen[i] !== 255 && M.gR(gen[i]) > 0) m[i] = 1; }
+  else if (k === 2) { for (let i = 0; i < N; i++) if (gen[i] !== 255 && M.gMut(gen[i])) m[i] = 1; }
+  else { for (const i of frontCells(run, gen)) m[i] = 2; for (const i of trapped(run, gen)) m[i] = 1; }
+  return m;
+}
+function frontCells(run, gen) {
+  const out = [];
+  for (let i = 0; i < gen.length; i++) {
+    if (gen[i] === 255) continue;
+    const x = i % M.NX, y = Math.floor(i / M.NX);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || xx >= M.NX || yy < 0 || yy >= M.NY) continue;
+      if (gen[yy * M.NX + xx] === 255) { out.push(i); break; }
+    }
+  }
+  return out;
+}
+// 被困住的強者：四周都長滿了，而且抗藥等級比同一側前線上所有細菌都高
+function trapped(run, gen) {
+  const front = frontCells(run, gen);
+  const best = [0, 0];   // 左半、右半前線的最高抗藥等級
+  for (const i of front) { const side = (i % M.NX) < M.NX / 2 ? 0 : 1; best[side] = Math.max(best[side], M.gR(gen[i])); }
+  const fs = new Set(front), out = [];
+  for (let i = 0; i < gen.length; i++) {
+    if (gen[i] === 255 || fs.has(i)) continue;
+    const side = (i % M.NX) < M.NX / 2 ? 0 : 1;
+    if (M.gR(gen[i]) > best[side]) out.push(i);
+  }
+  return out;
+}
+function drawFindings(g, pl, run, gen) {
+  const k = pl.show;
+  const msgs = [null,
+    ['① 抗藥常有代價：長得比較慢（暗色）', '之後的「補償突變」把速度補回來（亮色）'],
+    ['② 有些細菌的「校對」功能壞掉', '突變變多，變化更快（亮起來的這些）'],
+    ['③ 跑在最前面的（白色），不一定最強', '更抗藥的細菌（黃圈）被擋在後面，擠不出去'],
+    ['另外：細菌還能把抗藥基因', '分享給別的細菌'],
+  ];
+  const m = msgs[Math.min(k, 4)];
+  if (!m) return;
+  const a = clamp((pl.time - (pl.showT[k] ?? 0)) / 0.5);
+  g.fillStyle = `rgba(0,0,0,${0.7 * a})`; g.fillRect(PX + 40, PY + PH - 200, 1100, 160);
+  text(g, m[0], PX + 70, PY + PH - 125, { size: 46, weight: 800, color: YELLOW, alpha: a });
+  text(g, m[1], PX + 70, PY + PH - 65, { size: 38, color: '#fff', alpha: a });
+}
+
+// ===== 字卡 =====
+function src(g, s) { text(g, s, 960, 1055, { size: 26, align: 'center', color: MUTE, shadow: false }); }
+function drawCard(g, pl, card) {
+  bg(g);
+  if (card === 'history') {
+    text(g, '1928', 960, 260, { size: 150, align: 'center', weight: 900, alpha: appear(pl, 1) });
+    text(g, '弗萊明發現青黴素', 960, 380, { size: 70, align: 'center', weight: 800, color: YELLOW, alpha: appear(pl, 1) });
+    text(g, '幾十年後：越來越多細菌不怕抗生素', 960, 560, { size: 58, align: 'center', alpha: appear(pl, 2) });
+    text(g, '「超級細菌」', 960, 680, { size: 90, align: 'center', weight: 900, color: RED, alpha: appear(pl, 2) });
+    text(g, '細菌沒有大腦，不會思考，也不會學習', 960, 860, { size: 52, align: 'center', color: '#cfe0ff', alpha: appear(pl, 3) });
+  } else if (card === 'burden') {
+    const rows = [
+      [1, '2021 年：全球約 114 萬人', '直接死於抗藥性細菌感染', '資料：GBD 2021 抗藥性研究，Lancet 2024'],
+      [2, '預估 2050 年：每年約 191 萬人', '', ''],
+      [3, '每 6 個實驗室確認的細菌感染', '就有 1 個抗藥（2023 年）', '資料：WHO GLASS 報告（2025）'],
+      [4, '台灣醫院：抗碳青黴烯類腸道細菌', '5.2%（2016）→ 7.6%（2023）', '資料：衛福部疾管署 CRE 防治指引（2023）'],
+    ];
+    text(g, '抗藥性在真實世界', 960, 120, { size: 60, align: 'center', weight: 900 });
+    rows.forEach(([i, a, b], k) => {
+      const y = 250 + k * 190, al = appear(pl, i);
+      text(g, a, 960, y, { size: 54, align: 'center', weight: 800, color: k === 1 ? ORANGE : YELLOW, alpha: al });
+      if (b) text(g, b, 960, y + 70, { size: 46, align: 'center', alpha: al });
+    });
+    src(g, 'GBD 2021 AMR Collaborators, Lancet 2024｜WHO GLASS 2025｜疾管署 CRE 防治指引 2023');
+  } else if (card === 'fleming') {
+    if (pl.show < 3) {
+      text(g, '弗萊明，諾貝爾獎演講（1945）', 960, 150, { size: 54, align: 'center', weight: 800, color: '#cfe0ff', alpha: appear(pl, 1) });
+      text(g, '「總有一天，任何人都能在商店買到青黴素。', 960, 360, { size: 56, align: 'center', alpha: appear(pl, 1) });
+      text(g, '吃得不夠，沒把細菌殺死，', 960, 470, { size: 56, align: 'center', alpha: appear(pl, 2) });
+      text(g, '反而會讓細菌變得抗藥。」', 960, 580, { size: 56, align: 'center', alpha: appear(pl, 2) });
+      text(g, '"…by exposing his microbes to non-lethal quantities of the drug make them resistant."', 960, 760, { size: 32, align: 'center', color: MUTE, alpha: appear(pl, 2) });
+      src(g, '資料：Alexander Fleming, Penicillin, Nobel Lecture, 1945-12-11（中文為節譯）');
+    } else {
+      text(g, '現在的建議', 960, 160, { size: 64, align: 'center', weight: 900 });
+      const items = [['照醫師指示：劑量和天數都不要自己改', 3, YELLOW], ['剩下的藥不要留著下次吃', 4], ['也不要分給別人', 4], ['感冒、流感大多是病毒引起：抗生素沒有用', 5, ORANGE]];
+      items.forEach(([s, i, col], k) => text(g, s, 960, 340 + k * 140, { size: 52, align: 'center', weight: col ? 900 : 700, color: col ?? '#fff', alpha: appear(pl, i) }));
+      src(g, '資料：美國 CDC（Antibiotic Do\'s and Don\'ts）；本影片不構成醫療建議');
+    }
+  }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const view = document.getElementById('view');
+const DEMO = {
+  growth: [{ t: 0, speed: 20 }, { t: 18, show: 1 }, { t: 26, do: 'end' }],
+  select: [{ t: 0, speed: 0.5 }, { t: 14, show: 1 }, { t: 20, do: 'end' }],
+  plate: [{ t: 0, speed: 40 }, { t: 0.5, show: 1 }, { t: 1, show: 2 }, { t: 40, do: 'end' }],
+  history: [1, 2, 3].map((n, i) => ({ t: 0.5 + i * 2, show: n })).concat([{ t: 8, do: 'end' }]),
+  burden: [1, 2, 3, 4].map((n, i) => ({ t: 0.5 + i * 2, show: n })).concat([{ t: 10, do: 'end' }]),
+  fleming: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 2.5, show: n })).concat([{ t: 14, do: 'end' }]),
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["growth","細菌分裂"],["select","抗生素的篩選"],["plate","巨型培養盤"],["history","抗生素與抗藥性"],["burden","抗藥性的代價"],["fleming","弗萊明的警告"]],
+  make: k => new Player(k, {}, DEMO[k]),
+  draw,
+});
+</script>
+</body>
+</html>

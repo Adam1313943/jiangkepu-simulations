@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep07/">
+<script src="../shared/i18n/en/ep07.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>We cloned a sheep. Could we clone you?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep07/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep07/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep07/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep07/">
+<meta name="description" content="Why does the same DNA make different cells? Cloning is really about pushing the ball back up the hill.">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 7｜We cloned a sheep. Could we clone you?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep07">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=4BvR2gywgLI">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep07/">繁體中文</option><option value="../zh-cn/ep07/">简体中文</option><option value="../en/ep07/" selected>English</option><option value="../ja/ep07/">日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>We cloned a sheep. Could we clone you?</h1><p>Why does the same DNA make different cells? Cloning is really about pushing the ball back up the hill.</p><p>A simplified simulation to aid understanding. Sizes, colors and speeds are not to scale. Press Space to pause and the arrow keys to change scenes.</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀（與第 6 集一致）=====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', RED = '#ff5a6e', MUTE = '#7d8aa6';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// ===== 情境 =====
+const SCENES = {
+  teaser: () => ({ kind: 'teaser' }),
+  genome: () => ({ kind: 'genome' }),
+  diff: () => ({ kind: 'landscape', mode: 'diff' }),
+  scnt: () => ({ kind: 'landscape', mode: 'scnt' }),
+  procedure: () => ({ kind: 'procedure' }),
+  stats: () => ({ kind: 'stats' }),
+  notcopy: () => ({ kind: 'notcopy' }),
+  telomere: () => ({ kind: 'telomere' }),
+  ethics: () => ({ kind: 'ethics' }),
+  ipsc: () => ({ kind: 'landscape', mode: 'ipsc' }),
+  conclusion: () => ({ kind: 'conclusion' }),
+};
+
+// ===== 播放（與第 3~6 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+const since = (pl, i) => pl.show >= i ? pl.time - (pl.showT[i] ?? 0) : 0;
+
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true, font = FONT } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${font}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+const hash = i => { let t = Math.imul(i + 0x9E3779B9, 0x85EBCA6B); t ^= t >>> 13; t = Math.imul(t, 0xC2B2AE35); t ^= t >>> 16; return (t >>> 0) / 4294967296; };
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'genome') drawGenome(g, pl);
+  else if (d.kind === 'landscape') drawLandscape(g, pl);
+  else if (d.kind === 'teaser') drawTeaser(g, pl);
+  else if (d.kind === 'procedure') drawProcedure(g, pl);
+  else if (d.kind === 'stats') drawStats(g, pl);
+  else if (d.kind === 'notcopy') drawNotCopy(g, pl);
+  else if (d.kind === 'telomere') drawTelomere(g, pl);
+  else if (d.kind === 'ethics') drawEthics(g, pl);
+  else if (d.kind === 'conclusion') drawConclusion(g, pl);
+  if (pl.caption) text(g, pl.caption, 960, 1015, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (['genome', 'landscape', 'procedure', 'stats', 'notcopy', 'telomere'].includes(d.kind)) {
+    g.save(); g.font = `600 26px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText('示意模型・非真實比例', 1900, 40); g.restore();
+  }
+}
+
+// ===================================================================
+// 場景 1：同一份 DNA，不同開關
+// ===================================================================
+const N_GENE = 22;
+function genePattern(seed) {               // 22 個基因，固定幾個「家務基因」恆開，其餘依身分不同
+  const core = [2, 5, 9, 14, 18];          // 共用、永遠開著
+  return Array.from({ length: N_GENE }, (_, i) => core.includes(i) ? 1 : (hash(seed * 131 + i) < 0.42 ? 1 : 0));
+}
+function drawGeneTrack(g, x, y, w, pattern, { lit = false, sweep = 1, shimmer = null } = {}) {
+  const n = pattern.length, gap = 5, bw = (w - (n - 1) * gap) / n, h = 46;
+  for (let i = 0; i < n; i++) {
+    const gx = x + i * (bw + gap), on = pattern[i], shown = (i / n) <= sweep;
+    let col = '#3b486a';
+    if (lit) col = (on && shown) ? TEAL : '#232c45';
+    g.fillStyle = col; roundRect(g, gx, y, bw, h, 4); g.fill();
+    if (lit && on && shown) {
+      const fl = shimmer === null ? 1 : (0.35 + 0.65 * Math.max(0, Math.sin(shimmer - i * 0.5)));
+      g.save(); g.globalAlpha = 0.5 * fl; g.fillStyle = TEAL; roundRect(g, gx, y - 3, bw, h + 6, 5); g.fill(); g.restore();
+    }
+  }
+}
+function drawCell(g, cx, cy, rw, rh, label, pattern, lit, col = BLUE, sweep = 1) {
+  g.save();
+  g.fillStyle = 'rgba(20,30,52,0.85)'; g.strokeStyle = col; g.lineWidth = 4;
+  roundRect(g, cx - rw / 2, cy - rh / 2, rw, rh, 34); g.fill(); g.stroke();
+  // 細胞核
+  g.fillStyle = 'rgba(10,16,30,0.9)'; g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2;
+  roundRect(g, cx - rw / 2 + 26, cy - 44, rw - 52, 74, 16); g.fill(); g.stroke();
+  drawGeneTrack(g, cx - rw / 2 + 40, cy - 30, rw - 80, pattern, { lit, sweep });
+  if (label) text(g, label, cx, cy + rh / 2 - 26, { size: 34, align: 'center', color: col });
+  g.restore();
+}
+function drawGenome(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '每個細胞，都有同一份完整的 DNA', 960, 120, { size: 60, align: 'center', weight: 900, color: '#eaf1ff' });
+
+  const s3 = since(pl, 3);
+  if (pl.show < 3) {
+    // 單一細胞：DNA 有流動光波；show2 時幾個開關不斷切換
+    const lit = pl.show >= 2;
+    const a = appear(pl, 1, 0.5);
+    g.save(); g.globalAlpha = a;
+    const cx = 960, cy = 560, rw = 760, rh = 300;
+    g.fillStyle = 'rgba(20,30,52,0.85)'; g.strokeStyle = BLUE; g.lineWidth = 5;
+    roundRect(g, cx - rw / 2, cy - rh / 2, rw, rh, 40); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(10,16,30,0.9)'; g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2;
+    roundRect(g, cx - rw / 2 + 50, cy - 66, rw - 100, 112, 20); g.fill(); g.stroke();
+    text(g, '細胞核：同一套基因組（約 2 萬個基因）', cx, cy - 92, { size: 30, align: 'center', color: MUTE });
+    let pattern = genePattern(1);
+    if (pl.show >= 2) { pattern = pattern.slice(); [3, 8, 16, 20].forEach((idx, k) => { pattern[idx] = Math.sin(pl.time * 1.7 + k * 1.9) > 0 ? 1 : 0; }); }
+    drawGeneTrack(g, cx - rw / 2 + 70, cy - 40, rw - 140, pattern, { lit, shimmer: pl.show >= 2 ? null : pl.time * 4 });
+    g.restore();
+    if (pl.show >= 2) {
+      text(g, '差別只在：哪些基因「開著」', 960, 800, { size: 46, align: 'center', color: YELLOW, alpha: appear(pl, 2, 0.5) });
+      // 圖例
+      const ly = 880, a2 = appear(pl, 2, 0.6);
+      g.save(); g.globalAlpha = a2;
+      g.fillStyle = TEAL; roundRect(g, 720, ly, 34, 34, 6); g.fill(); text(g, '開', 770, ly + 28, { size: 30, color: '#eaf1ff' });
+      g.fillStyle = '#232c45'; roundRect(g, 1010, ly, 34, 34, 6); g.fill(); text(g, '關', 1060, ly + 28, { size: 30, color: '#eaf1ff' });
+      g.restore();
+    }
+  } else {
+    // 三個細胞：從中心滑出就位，各自把「開著」的基因逐一點亮
+    text(g, '同一份 DNA，不同開關，就長成不同細胞', 960, 210, { size: 44, align: 'center', color: YELLOW, alpha: appear(pl, 3, 0.5) });
+    const cells = [['皮膚細胞', 11, GREEN], ['神經細胞', 23, BLUE], ['血液細胞', 37, ORANGE]];
+    cells.forEach(([label, seed, col], i) => {
+      const td = 0.25 + i * 0.28, a = clamp((s3 - td) / 0.5); if (a <= 0) return;
+      const sx = lerp(960, 400 + i * 560, smooth(a)), sweep = clamp((s3 - td - 0.2) / 1.0);
+      g.save(); g.globalAlpha = Math.min(1, a);
+      drawCell(g, sx, 600, 480, 320, label, genePattern(seed), true, col, sweep);
+      g.restore();
+    });
+  }
+}
+
+// ===================================================================
+// 場景 2：Waddington 表觀遺傳地景（招牌母題）
+//   diff = 分化（球從山頂滾進山谷）
+//   scnt = 核移植（把球硬推回山頂）
+//   ipsc = iPS 細胞（四個因子把球抬回山頂）
+// ===================================================================
+const LAND = {
+  X0: 150, X1: 1770,
+  pts: [[0.00, 300], [0.15, 300], [0.31, 505], [0.45, 855], [0.57, 585], [0.69, 870], [0.81, 585], [0.93, 858], [1.00, 858]],
+  top: { u: 0.12 },
+  valleys: [{ u: 0.45, label: '皮膚細胞' }, { u: 0.69, label: '神經細胞' }, { u: 0.93, label: '血液細胞' }],
+};
+const BR = 30;
+const tX = u => lerp(LAND.X0, LAND.X1, clamp(u));
+function tY(u) {
+  u = clamp(u); const p = LAND.pts;
+  for (let i = 0; i < p.length - 1; i++) if (u <= p[i + 1][0]) { const t = (u - p[i][0]) / (p[i + 1][0] - p[i][0]); return lerp(p[i][1], p[i + 1][1], smooth(t)); }
+  return p[p.length - 1][1];
+}
+function drawTerrain(g) {
+  g.beginPath(); g.moveTo(LAND.X0, tY(0));
+  for (let u = 0; u <= 1.0001; u += 0.004) g.lineTo(tX(u), tY(u));
+  g.lineTo(LAND.X1, 1080); g.lineTo(LAND.X0, 1080); g.closePath();
+  const grd = g.createLinearGradient(0, 280, 0, 1080);
+  grd.addColorStop(0, '#2a3a5a'); grd.addColorStop(1, '#0b1322');
+  g.fillStyle = grd; g.fill();
+  g.beginPath(); g.moveTo(LAND.X0, tY(0));
+  for (let u = 0; u <= 1.0001; u += 0.004) g.lineTo(tX(u), tY(u));
+  g.strokeStyle = BLUE; g.lineWidth = 5; g.stroke();
+}
+function drawBall(g, cx, cy, ang, col = YELLOW) {
+  g.save();
+  g.beginPath(); g.ellipse(cx, cy + BR + 6, BR * 0.9, BR * 0.32, 0, 0, 7); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fill();
+  g.beginPath(); g.arc(cx, cy, BR, 0, 7); g.fillStyle = col; g.fill();
+  g.lineWidth = 4; g.strokeStyle = '#1a2236'; g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3;
+  for (let k = 0; k < 2; k++) { const a = ang + k * Math.PI / 2; g.beginPath(); g.moveTo(cx - Math.cos(a) * BR * 0.68, cy - Math.sin(a) * BR * 0.68); g.lineTo(cx + Math.cos(a) * BR * 0.68, cy + Math.sin(a) * BR * 0.68); g.stroke(); }
+  g.restore();
+}
+function arrow(g, x0, y0, x1, y1, col, w = 5, dash = true) {
+  g.save(); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = w; if (dash) g.setLineDash([14, 10]);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]);
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - 20 * Math.cos(a - 0.4), y1 - 20 * Math.sin(a - 0.4)); g.lineTo(x1 - 20 * Math.cos(a + 0.4), y1 - 20 * Math.sin(a + 0.4)); g.closePath(); g.fill();
+  g.restore();
+}
+function drawLandscape(g, pl) {
+  bg(g, '#0a1426', '#05070e');
+  const mode = pl.def.mode;
+  const titles = {
+    diff: ['細胞為什麼會「定型」', '山頂＝什麼都能變；滾進山谷＝已經分化'],
+    scnt: ['複製（核移植）在做什麼', '把已分化的球，硬推回山頂'],
+    ipsc: ['iPS 細胞：另一條捷徑', '四個因子，不用卵子就把球抬回山頂'],
+  }[mode];
+  text(g, titles[0], 960, 96, { size: 56, align: 'center', weight: 900, color: '#eaf1ff' });
+  text(g, titles[1], 960, 150, { size: 32, align: 'center', color: MUTE });
+
+  drawTerrain(g);
+  // 山頂 / 山谷標記（標籤放左側，避免被停在山頂的球蓋住）
+  text(g, '全能', tX(0.035), tY(0.035) - 54, { size: 32, align: 'center', color: TEAL });
+  text(g, '（什麼都能變）', tX(0.035), tY(0.035) - 20, { size: 24, align: 'center', color: MUTE });
+  LAND.valleys.forEach(v => text(g, v.label, tX(v.u), 1010, { size: 30, align: 'center', color: '#cfe0ff' }));
+
+  const tgt = LAND.valleys[0].u, topU = LAND.top.u;
+  let u = topU, y, ang = 0;
+
+  if (mode === 'diff') {
+    if (pl.show >= 2) { const pr = smooth(clamp(since(pl, 2) / 2.2)); u = lerp(topU, tgt, pr); ang = (tX(u) - tX(topU)) / BR; }
+    y = tY(u) - BR - 2;
+    drawBall(g, tX(u), y, ang);
+    text(g, pl.show >= 2 ? '受精卵一路滾下山，變成皮膚細胞' : '一顆受精卵，站在山頂', 960, 1055, { size: 34, align: 'center', color: YELLOW });
+  } else if (mode === 'scnt') {
+    let pr = 0;
+    if (pl.show >= 2) pr = smooth(clamp(since(pl, 2) / 2.4));
+    const baseY = lerp(tY(tgt), tY(topU), pr), lift = Math.sin(clamp(pr) * Math.PI) * 130;
+    u = lerp(tgt, topU, pr); y = baseY - BR - 2 - lift; ang = -(tX(tgt) - tX(u)) / BR;
+    if (pl.show >= 2 && pr < 0.999) arrow(g, tX(tgt), tY(tgt) - 70, tX(lerp(tgt, topU, 0.5)), tY(topU) - 150, ORANGE, 6);
+    drawBall(g, tX(u), y, ang);
+    if (pl.show >= 2) text(g, '把皮膚細胞的核，放進去核的卵子', 960, 1055, { size: 34, align: 'center', color: YELLOW });
+    if (pl.show >= 3) {
+      g.save(); g.globalAlpha = appear(pl, 3, 0.5);
+      roundRect(g, 1360, 250, 420, 120, 16); g.fillStyle = 'rgba(40,20,10,0.85)'; g.fill(); g.strokeStyle = ORANGE; g.lineWidth = 3; g.stroke();
+      text(g, '而且很難成功', 1570, 300, { size: 34, align: 'center', color: ORANGE });
+      text(g, '桃莉：277 次 → 成功 1 隻', 1570, 345, { size: 30, align: 'center', color: '#ffd9b0' });
+      g.restore();
+    }
+  } else { // ipsc
+    let pr = 0;
+    if (pl.show >= 3) pr = smooth(clamp(since(pl, 3) / 1.8));
+    u = lerp(tgt, topU, pr); y = lerp(tY(tgt), tY(topU), pr) - BR - 2 - Math.sin(clamp(pr) * Math.PI) * 50;
+    // 發光的「抬升」光柱
+    if (pl.show >= 2) {
+      g.save(); g.globalAlpha = 0.25 * appear(pl, 2, 0.5);
+      const bx = tX(lerp(tgt, topU, clamp(pr))); g.fillStyle = TEAL; roundRect(g, bx - 46, tY(topU) - 40, 92, tY(tgt) - tY(topU) + 120, 20); g.fill(); g.restore();
+    }
+    drawBall(g, tX(u), y, -pr * 6, TEAL);
+    // 四個因子
+    if (pl.show >= 2) {
+      const chips = ['Oct4', 'Sox2', 'Klf4', 'c-Myc'];
+      chips.forEach((s, i) => {
+        const a = appear(pl, 2, 0.4 + i * 0.12); if (a <= 0) return;
+        g.save(); g.globalAlpha = a; const cx = 1430, cy = 300 + i * 90;
+        roundRect(g, cx, cy, 300, 70, 14); g.fillStyle = 'rgba(16,40,40,0.9)'; g.fill(); g.strokeStyle = TEAL; g.lineWidth = 3; g.stroke();
+        text(g, s, cx + 150, cy + 47, { size: 34, align: 'center', color: TEAL }); g.restore();
+      });
+      text(g, '四個轉錄因子', 1580, 285, { size: 30, align: 'center', color: MUTE, alpha: appear(pl, 2, 0.5) });
+    }
+    if (pl.show >= 3) text(g, '普通細胞被「重編程」回全能，不需要卵子', 960, 1055, { size: 34, align: 'center', color: YELLOW });
+  }
+}
+
+// ===================================================================
+// 預告：桃莉與「複製貼上？」的疑問
+// ===================================================================
+function drawSheep(g, cx, cy, s, col = '#f2f4f8') {
+  g.save();
+  g.fillStyle = '#333a4a';
+  for (const [dx, dy] of [[-1.3, 1.5], [-0.5, 1.6], [0.6, 1.6], [1.3, 1.5]]) { g.fillRect(cx + dx * 22 * s - 4 * s, cy + dy * 22 * s, 8 * s, 20 * s); }
+  g.fillStyle = col;
+  for (const [dx, dy, r] of [[-1, -0.2, 1.1], [-0.3, -0.5, 1.2], [0.5, -0.45, 1.15], [1.1, -0.1, 1], [0.1, 0.2, 1.3], [-0.6, 0.3, 1], [0.7, 0.25, 1]]) {
+    g.beginPath(); g.arc(cx + dx * 26 * s, cy + dy * 26 * s, 24 * s * r, 0, 7); g.fill();
+  }
+  g.fillStyle = '#2b3242'; g.beginPath(); g.ellipse(cx + 1.5 * 26 * s, cy - 0.1 * 26 * s, 20 * s, 16 * s, 0, 0, 7); g.fill();
+  g.fillStyle = '#f2f4f8'; for (const e of [-7, 7]) { g.beginPath(); g.arc(cx + 1.5 * 26 * s + 6 * s, cy - 0.1 * 26 * s + e * s, 3 * s, 0, 7); g.fill(); }
+  g.fillStyle = '#2b3242'; g.beginPath(); g.ellipse(cx + 1.5 * 26 * s - 16 * s, cy - 0.4 * 26 * s, 6 * s, 10 * s, 0.5, 0, 7); g.fill();
+  g.restore();
+}
+function drawTeaser(g, pl) {
+  bg(g, '#0a1022', '#04050c');
+  const s1 = since(pl, 1), s2 = since(pl, 2), bob = 0.03 * Math.sin(pl.time * 2);
+  if (pl.show < 2) {
+    // show1：桃莉登場，鎂光燈閃爍（新聞頭條感）
+    text(g, '1996 年，複製羊「桃莉」誕生', 960, 170, { size: 52, align: 'center', weight: 900, color: '#eaf1ff', alpha: appear(pl, 1, 0.6) });
+    for (let i = 0; i < 4; i++) { const ph = (pl.time * 1.1 + i * 0.29) % 1; g.save(); g.globalAlpha = 0.45 * (1 - ph) * appear(pl, 1, 0.5); g.fillStyle = '#fff'; g.beginPath(); g.arc(540 + i * 280, 300, 6 + ph * 26, 0, 7); g.fill(); g.restore(); }
+    drawSheep(g, 960, 500, 1.9 + bob);
+    text(g, '第一隻用「複製」做出來的哺乳動物', 960, 740, { size: 38, align: 'center', color: TEAL, alpha: appear(pl, 1, 0.9) });
+  } else {
+    // show2：把「複製貼上」演出來——選取本體，複製體滑出
+    const slide = smooth(clamp((s2 - 0.2) / 0.9)), LX = 560, RX = lerp(560, 1360, slide);
+    text(g, '很多人以為：複製 ＝ 把你「複製貼上」', 960, 160, { size: 46, align: 'center', weight: 800, color: YELLOW, alpha: appear(pl, 2, 0.5) });
+    // 選取框（虛線跑動）
+    g.save(); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([16, 10]); g.lineWidth = 3; g.lineDashOffset = -pl.time * 20;
+    roundRect(g, LX - 160, 340, 320, 300, 18); g.stroke(); g.restore();
+    drawSheep(g, LX, 490, 1.35 + bob); text(g, '本體', LX, 690, { size: 38, align: 'center', weight: 800, color: BLUE });
+    // 複製體滑出（show3 時加抖動暗示「其實不一樣」）
+    const jit = pl.show >= 3 ? (hash((pl.time * 11) | 0) - 0.5) * 16 : 0;
+    g.save(); g.globalAlpha = 0.35 + 0.65 * slide;
+    drawSheep(g, RX + jit, 490, 1.35 + bob);
+    text(g, '複製體', RX, 690, { size: 38, align: 'center', weight: 800, color: GREEN, alpha: slide });
+    g.restore();
+    // 貼上閃光
+    const pf = (s2 > 1.0 ? 1 : 0) * clamp(1 - (s2 - 1.0) / 0.4);
+    if (pf > 0) { g.save(); g.globalAlpha = pf * 0.8; g.fillStyle = '#fff'; g.beginPath(); g.arc(1360, 490, 110, 0, 7); g.fill(); g.restore(); }
+    if (slide > 0.4) text(g, '＝', 960, 510, { size: 70, align: 'center', weight: 900, color: '#eaf1ff', alpha: clamp((slide - 0.4) / 0.4) });
+    if (pl.show >= 3) text(g, '真的，一模一樣嗎？', 960, 860, { size: 56, align: 'center', weight: 900, color: RED, alpha: appear(pl, 3, 0.5) });
+  }
+}
+
+// ===================================================================
+// 核移植流程（乾淨示意圖，不假裝模擬）
+// ===================================================================
+// ---- 流程用小元件 ----
+function pEgg(g, cx, cy, r, glow) {                       // 卵子（藍膜）
+  g.save();
+  if (glow > 0) { g.globalAlpha = 0.55 * glow; g.fillStyle = TEAL; g.beginPath(); g.arc(cx, cy, r + 20, 0, 7); g.fill(); g.globalAlpha = 1; }
+  g.fillStyle = 'rgba(22,34,58,0.92)'; g.strokeStyle = BLUE; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(120,160,255,0.28)'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r - 15, 0, 7); g.stroke();
+  g.restore();
+}
+function pNuc(g, cx, cy, r, col, alpha = 1) {              // 細胞核
+  if (r <= 0 || alpha <= 0) return;
+  g.save(); g.globalAlpha = alpha;
+  g.fillStyle = col; g.globalAlpha = alpha * 0.25; g.beginPath(); g.arc(cx, cy, r + 7, 0, 7); g.fill();
+  g.globalAlpha = alpha; g.fillStyle = col; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.28)'; g.beginPath(); g.arc(cx - r * 0.2, cy - r * 0.2, r * 0.5, 0, 7); g.fill();
+  g.restore();
+}
+function pPipette(g, tipX, tipY, fromRight) {              // 微吸管
+  const dir = fromRight ? 1 : -1;
+  g.save(); g.strokeStyle = '#9fb2d6'; g.lineCap = 'round'; g.globalAlpha = 0.9;
+  g.lineWidth = 11; g.beginPath(); g.moveTo(tipX + dir * 520, tipY - dir * 2); g.lineTo(tipX + dir * 26, tipY); g.stroke();
+  g.lineWidth = 4; g.beginPath(); g.moveTo(tipX + dir * 30, tipY); g.lineTo(tipX, tipY); g.stroke();
+  g.restore();
+}
+function pBolt(g, x, y, s, alpha) {                        // 閃電
+  g.save(); g.globalAlpha = alpha; g.fillStyle = YELLOW;
+  g.beginPath(); g.moveTo(x - 5 * s, y - 24 * s); g.lineTo(x + 7 * s, y - 24 * s); g.lineTo(x + 1 * s, y - 5 * s);
+  g.lineTo(x + 12 * s, y - 5 * s); g.lineTo(x - 7 * s, y + 26 * s); g.lineTo(x - 1 * s, y + 3 * s); g.lineTo(x - 12 * s, y + 3 * s);
+  g.closePath(); g.fill(); g.restore();
+}
+function embryoLayout(count) {
+  if (count <= 1) return [[0, 0]];
+  if (count === 2) return [[-1, 0], [1, 0]];
+  if (count === 4) return [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  const a = [[0, 0]]; for (let i = 0; i < 7; i++) { const th = i / 7 * 6.283; a.push([Math.cos(th) * 1.7, Math.sin(th) * 1.7]); } return a;
+}
+function drawProcedure(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  const EX = 960, EY = 582, R = 168, SUX = 1580, SUY = 760;
+  const s1 = since(pl, 1), s2 = since(pl, 2), s3 = since(pl, 3), s4 = since(pl, 4);
+  const sm = u => smooth(clamp(u));
+  const enuc   = pl.show >= 1 ? sm((s1 - 0.25) / 1.1) : 0;   // 卵核被抽出
+  const donor  = pl.show >= 2 ? sm((s2 - 0.15) / 1.2) : 0;   // 本體核抽出→待命
+  const inject = pl.show >= 3 ? sm((s3 - 0.10) / 1.0) : 0;   // 注入卵子
+  const aT     = pl.show >= 3 ? s3 - 1.05 : -1;              // 通電後時間
+  const zap    = aT > 0 ? Math.exp(-aT * 2.3) : 0;
+  const divide = pl.show >= 4 ? sm(s4 / 1.9) : 0;            // 分裂
+  const embryoPhase = pl.show >= 4;
+
+  text(g, '複製一隻動物，怎麼做？', 960, 92, { size: 52, align: 'center', weight: 900, color: '#eaf1ff' });
+  const tags = ['', '① 去核：抽掉卵子原本的核', '② 取出本體細胞的核', '③ 注入 → 通電活化', '④ 分裂成胚胎 → 植入孕母', '④ 分裂成胚胎 → 植入孕母'];
+  if (tags[Math.min(5, pl.show)]) text(g, tags[Math.min(5, pl.show)], 960, 160, { size: 36, align: 'center', weight: 700, color: TEAL });
+
+  // 本體細胞（左下，供核來源）
+  if (pl.show >= 2 && !embryoPhase) {
+    const a = clamp(s2 / 0.5); g.save(); g.globalAlpha = a;
+    g.fillStyle = 'rgba(20,34,28,0.9)'; g.strokeStyle = GREEN; g.lineWidth = 4; g.beginPath(); g.arc(360, 848, 66, 0, 7); g.fill(); g.stroke();
+    text(g, '本體細胞', 360, 952, { size: 28, align: 'center', color: GREEN });
+    g.restore();
+  }
+  // 代理孕母（右下，胚胎去處）
+  if (embryoPhase) {
+    const a = clamp(s4 / 0.5); g.save(); g.globalAlpha = a;
+    g.fillStyle = 'rgba(30,22,40,0.9)'; g.strokeStyle = '#b98ad6'; g.lineWidth = 4;
+    roundRect(g, SUX - 150, SUY - 120, 300, 240, 110); g.fill(); g.stroke();
+    text(g, '代理孕母', SUX, SUY + 170, { size: 30, align: 'center', color: '#c9a7e3' });
+    g.restore();
+  }
+
+  if (!embryoPhase) {
+    // ---- 卵子 + 去核 + 注核 ----
+    pEgg(g, EX, EY, R, Math.max(zap, inject > 0.92 ? 0.3 + 0.3 * Math.sin(pl.time * 7) : 0));
+    // 卵子自己的核（灰）被右側吸管抽出
+    const onx = lerp(EX, EX + 780, enuc), ona = 1 - sm((enuc - 0.8) / 0.2);
+    if (pl.show < 3 && ona > 0) pNuc(g, onx, EY, 36, '#8893ad', ona);
+    if (pl.show === 1 && enuc > 0.02 && enuc < 0.995) pPipette(g, onx + 36, EY, true);
+    // 本體核（綠）：show2 由本體細胞移到待命點；show3 注入卵子
+    const STX = EX - R - 120;
+    let gnx = null, gny = EY;
+    if (pl.show === 2) { gnx = lerp(360, STX, donor); gny = lerp(848, EY, donor); }
+    else if (pl.show === 3) { gnx = lerp(STX, EX, inject); gny = EY; }
+    if (gnx !== null) {
+      if (pl.show === 2 && donor < 0.98) pPipette(g, gnx - 34, gny, false);
+      if (pl.show === 3 && inject < 0.98) pPipette(g, gnx - 34, gny, false);
+      pNuc(g, gnx, gny, 32, GREEN);
+    }
+    // 通電火花
+    if (zap > 0.02) { pBolt(g, EX + R + 36, EY - 30, 2.2, zap); for (let i = 0; i < 8; i++) { const th = i / 8 * 6.28; g.save(); g.globalAlpha = zap * 0.8; g.strokeStyle = YELLOW; g.lineWidth = 3; g.beginPath(); g.moveTo(EX + Math.cos(th) * (R + 14), EY + Math.sin(th) * (R + 14)); g.lineTo(EX + Math.cos(th) * (R + 44), EY + Math.sin(th) * (R + 44)); g.stroke(); g.restore(); } }
+  } else {
+    // ---- 胚胎：分裂 + 漂向孕母 ----
+    const stage = Math.min(3, Math.floor(divide / 0.24)), count = [1, 2, 4, 8][stage];
+    const drift = sm((divide - 0.62) / 0.38), eScale = lerp(1, 0.46, drift);
+    const ecx = lerp(EX, SUX, drift), ecy = lerp(EY, SUY, drift);
+    g.save(); g.globalAlpha = 1 - 0.15 * drift;
+    g.strokeStyle = 'rgba(120,160,255,0.35)'; g.lineWidth = 4; g.beginPath(); g.arc(ecx, ecy, R * eScale, 0, 7); g.stroke();
+    const rc = ({ 1: 92, 2: 78, 4: 62, 8: 46 }[count]) * eScale;
+    embryoLayout(count).forEach(([ox, oy], i) => {
+      const wob = embryoPhase ? Math.sin(pl.time * 2.4 + i) * 3 : 0;
+      const x = ecx + ox * rc * 1.15, y = ecy + oy * rc * 1.15 + wob;
+      g.fillStyle = 'rgba(40,70,58,0.95)'; g.strokeStyle = GREEN; g.lineWidth = 3; g.beginPath(); g.arc(x, y, rc, 0, 7); g.fill(); g.stroke();
+      pNuc(g, x, y, rc * 0.42, GREEN);
+    });
+    g.restore();
+  }
+
+  // 收束：來源混合（show5）
+  if (pl.show >= 5) {
+    const a = appear(pl, 5, 0.5); g.save(); g.globalAlpha = a;
+    g.fillStyle = 'rgba(40,70,58,0.9)'; g.strokeStyle = GREEN; g.lineWidth = 3; roundRect(g, 470, 952, 420, 70, 35); g.fill(); g.stroke();
+    text(g, '細胞核 ← 本體', 680, 996, { size: 34, align: 'center', weight: 800, color: GREEN });
+    g.fillStyle = 'rgba(22,34,58,0.9)'; g.strokeStyle = BLUE; g.lineWidth = 3; roundRect(g, 1030, 952, 420, 70, 35); g.fill(); g.stroke();
+    text(g, '卵子 ← 另一隻', 1240, 996, { size: 34, align: 'center', weight: 800, color: BLUE });
+    g.restore();
+  }
+}
+
+// ===================================================================
+// 277 → 1 成功率
+// ===================================================================
+const CLONE = M.cloneAttempts(277, 1);
+function drawStats(g, pl) {
+  bg(g, '#0a1426', '#05070e');
+  text(g, '為什麼說複製很難？', 960, 100, { size: 56, align: 'center', weight: 900, color: '#eaf1ff' });
+  text(g, '桃莉：277 次核移植嘗試', 960, 158, { size: 34, align: 'center', color: MUTE });
+  const cols = 20, cw = 58, rows = Math.ceil(277 / cols), x0 = 960 - (cols * cw) / 2 + cw / 2, y0 = 220, rg = 44;
+  const dimAt = { 0: 2, 1: 3, 2: 4 };
+  for (let i = 0; i < 277; i++) {
+    const r = Math.floor(i / cols), c = i % cols, x = x0 + c * cw, y = y0 + r * rg, st = CLONE.stage[i];
+    let col = '#45568a';
+    if (st === 3) col = pl.show >= 4 ? YELLOW : GREEN;
+    else if (pl.show >= dimAt[st]) col = '#222a42';
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill();
+    if (st === 3 && pl.show >= 4) { g.strokeStyle = YELLOW; g.lineWidth = 3; g.globalAlpha = 0.6 + 0.4 * Math.sin(pl.time * 4); g.beginPath(); g.arc(x, y, 21, 0, 7); g.stroke(); g.globalAlpha = 1; }
+  }
+  const phase = [['', ''], ['融合、活化失敗', `約 ${277 - CLONE.embryo} 個停在這裡`], ['體外沒能長成胚胎', `剩約 ${CLONE.embryo} 個胚胎`], ['著床、懷孕失敗', `剩約 ${CLONE.pregnancy} 次懷孕`], ['最後活產', `只有 ${CLONE.born} 隻 —— 桃莉`]][Math.min(4, pl.show)];
+  const yb = y0 + rows * rg + 28;
+  if (pl.show >= 2) { text(g, phase[0], 960, yb, { size: 38, align: 'center', weight: 800, color: pl.show >= 4 ? YELLOW : '#eaf1ff' }); text(g, phase[1], 960, yb + 46, { size: 30, align: 'center', color: MUTE }); }
+  if (pl.show >= 4) text(g, '277 → 1', 960, yb + 118, { size: 72, align: 'center', weight: 900, color: YELLOW });
+}
+
+// ===================================================================
+// 複製 ≠ 複製貼上（粒線體、表觀）
+// ===================================================================
+function drawCatFur(g, cx, cy, seed, prog) {
+  g.save();
+  g.fillStyle = '#eef1f6';
+  g.beginPath(); g.moveTo(cx - 72, cy - 52); g.lineTo(cx - 44, cy - 100); g.lineTo(cx - 14, cy - 60); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(cx + 72, cy - 52); g.lineTo(cx + 44, cy - 100); g.lineTo(cx + 14, cy - 60); g.closePath(); g.fill();
+  g.beginPath(); g.ellipse(cx, cy, 94, 82, 0, 0, 7); g.fill();
+  g.save(); g.beginPath(); g.ellipse(cx, cy, 94, 82, 0, 0, 7); g.clip();
+  g.fillStyle = '#5a4634';
+  for (let i = 0; i < 6; i++) { const t = clamp(prog * 6 - i); if (t <= 0) continue; const s = smooth(t); const a = hash(seed * 17 + i) * 6.28, r = hash(seed * 31 + i) * 62, w = (16 + hash(seed * 7 + i) * 26) * s; g.beginPath(); g.ellipse(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.8, w, w * 0.82, a, 0, 7); g.fill(); }
+  g.restore();
+  g.fillStyle = '#3a9d6a'; for (const e of [-32, 32]) { g.beginPath(); g.ellipse(cx + e, cy - 8, 9, 13, 0, 0, 7); g.fill(); }
+  g.fillStyle = '#d98b6a'; g.beginPath(); g.moveTo(cx - 8, cy + 20); g.lineTo(cx + 8, cy + 20); g.lineTo(cx, cy + 30); g.closePath(); g.fill();
+  g.restore();
+}
+function drawNotCopy(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '就算成功，也不是「同一個」', 960, 100, { size: 56, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s1 = since(pl, 1), s2 = since(pl, 2);
+  // 左：粒線體繞著核飄轉，從卵子那側飄進來
+  if (pl.show >= 1) {
+    const a = appear(pl, 1, 0.5); g.save(); g.globalAlpha = a;
+    const cx = 560, cy = 480, drift = smooth(clamp(s1 / 1.3));
+    g.fillStyle = 'rgba(20,30,52,0.9)'; g.strokeStyle = BLUE; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 190, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(10,16,30,0.95)'; g.strokeStyle = BLUE; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 74, 0, 7); g.fill(); g.stroke();
+    text(g, '核 DNA', cx, cy - 2, { size: 26, align: 'center', color: BLUE }); text(g, '＝本體', cx, cy + 32, { size: 22, align: 'center', color: MUTE });
+    for (let i = 0; i < 6; i++) { const ang = i / 6 * 6.28 + pl.time * 0.5, r = 138, ox = cx + Math.cos(ang) * r, oy = cy + Math.sin(ang) * r * 0.9; const px = lerp(130, ox, drift), py = lerp(cy - 40, oy, drift); g.save(); g.globalAlpha = a * (0.4 + 0.6 * drift); g.translate(px, py); g.rotate(ang); g.fillStyle = ORANGE; g.beginPath(); g.ellipse(0, 0, 22, 11, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(0,0,0,0.2)'; for (let k = -1; k <= 1; k++) { g.beginPath(); g.ellipse(k * 8, 0, 3, 7, 0, 0, 7); g.fill(); } g.restore(); }
+    text(g, '粒線體（也帶 DNA）來自卵子', cx, cy + 260, { size: 30, align: 'center', color: ORANGE });
+    g.restore();
+  }
+  // 右：複製貓 CC，兩隻花色逐塊長出、明顯不同
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.5); g.save(); g.globalAlpha = a;
+    const cx = 1380, cy = 480;
+    drawCatFur(g, cx - 130, cy, 3, clamp(s2 / 1.1)); text(g, '本尊', cx - 130, cy + 120, { size: 28, align: 'center', weight: 700, color: '#eaf1ff' });
+    drawCatFur(g, cx + 130, cy, 48, clamp((s2 - 0.5) / 1.1)); text(g, '複製體', cx + 130, cy + 120, { size: 28, align: 'center', weight: 700, color: '#eaf1ff' });
+    text(g, '同一套核 DNA，花色卻不同（複製貓 CC）', cx, cy + 260, { size: 30, align: 'center', color: GREEN });
+    g.restore();
+  }
+  if (pl.show >= 3) text(g, '所以，同卵雙胞胎其實比複製體更像', 960, 980, { size: 46, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 3, 0.5) });
+}
+
+// ===================================================================
+// 端粒：複製體從「比較老」的起點開始
+// ===================================================================
+function drawChromo(g, cx, cy, capLen, col) {
+  const bodyW = 300, h = 44;
+  g.fillStyle = '#4a5674'; roundRect(g, cx - bodyW / 2, cy - h / 2, bodyW, h, h / 2); g.fill();
+  g.fillStyle = col;
+  roundRect(g, cx - bodyW / 2, cy - h / 2, capLen, h, h / 2); g.fill();
+  roundRect(g, cx + bodyW / 2 - capLen, cy - h / 2, capLen, h, h / 2); g.fill();
+}
+function drawTelomere(g, pl) {
+  bg(g, '#0a1426', '#05070e');
+  text(g, '端粒：細胞的「年齡計時器」', 960, 100, { size: 56, align: 'center', weight: 900, color: '#eaf1ff' });
+  text(g, '染色體兩端的保護帽，每分裂一次就短一點', 960, 152, { size: 30, align: 'center', color: MUTE });
+  const maxDiv = 8, perDiv = 6;
+  const d = pl.show >= 2 ? Math.min(maxDiv, (since(pl, 2) / 0.95) | 0) : 0;
+  if (pl.show >= 2) text(g, `分裂次數：${d}`, 960, 250, { size: 40, align: 'center', weight: 800, color: '#eaf1ff' });
+  const rows = [['一般新生細胞', 96, GREEN, 470], ['複製體（用成年細胞的核）', 54, ORANGE, 700]];
+  rows.forEach(([label, start, col, y]) => {
+    const cap = Math.max(6, start - d * perDiv), dead = cap <= 12;
+    text(g, label, 960, y - 80, { size: 34, align: 'center', weight: 700, color: col });
+    drawChromo(g, 960, y, cap, dead ? RED : col);
+    text(g, dead ? '端粒耗盡，停止分裂' : `端粒還夠，繼續分裂`, 960, y + 72, { size: 28, align: 'center', color: dead ? RED : MUTE });
+  });
+  if (pl.show >= 3) {
+    text(g, '複製體用的是成年細胞，端粒一開始就比較短', 960, 900, { size: 40, align: 'center', weight: 800, color: YELLOW, alpha: appear(pl, 3, 0.5) });
+    text(g, '＝ 從「比較老」的起點出發；桃莉是否因此早衰，科學界仍有爭論', 960, 952, { size: 30, align: 'center', color: MUTE, alpha: appear(pl, 3, 0.6) });
+  }
+}
+
+// ===================================================================
+// 爭議：從「複製技術」分出兩條路（生殖性禁 / 治療性研究）
+// ===================================================================
+function drawEthics(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '複製，該不該做？', 960, 110, { size: 56, align: 'center', weight: 900, color: BLUE });
+  const CX = 960, CY = 290, s1 = since(pl, 1), s2 = since(pl, 2);
+  g.fillStyle = 'rgba(20,30,52,0.95)'; g.strokeStyle = BLUE; g.lineWidth = 4; roundRect(g, CX - 120, CY - 46, 240, 92, 46); g.fill(); g.stroke();
+  text(g, '複製技術', CX, CY + 13, { size: 38, align: 'center', weight: 800, color: '#eaf1ff' });
+  // 左：生殖性複製（禁）
+  if (pl.show >= 1) {
+    const p = smooth(clamp(s1 / 0.7)), bx = 500, by = 670;
+    arrow(g, CX - 70, CY + 40, lerp(CX - 70, bx, p), lerp(CY + 40, by - 170, p), RED, 6, false);
+    if (p > 0.55) {
+      g.save(); g.globalAlpha = clamp((p - 0.55) / 0.45);
+      drawSheep(g, bx, by - 50, 1.25);
+      const stp = clamp((s1 - 1.15) / 0.3);
+      if (stp > 0) { const sc = lerp(2.4, 1, smooth(stp)); g.save(); g.globalAlpha = clamp(stp * 1.4); g.translate(bx, by - 50); g.scale(sc, sc); g.strokeStyle = RED; g.lineWidth = 9; g.beginPath(); g.arc(0, 0, 76, 0, 7); g.stroke(); g.beginPath(); g.moveTo(-54, -54); g.lineTo(54, 54); g.stroke(); g.restore(); }
+      text(g, '生殖性複製', bx, by + 95, { size: 42, align: 'center', weight: 900, color: RED });
+      text(g, '複製完整個體・多數國家禁止', bx, by + 140, { size: 28, align: 'center', color: MUTE });
+      g.restore();
+    }
+  }
+  // 右：治療性複製（研究）
+  if (pl.show >= 2) {
+    const p = smooth(clamp(s2 / 0.7)), bx = 1420, by = 670;
+    arrow(g, CX + 70, CY + 40, lerp(CX + 70, bx, p), lerp(CY + 40, by - 170, p), GREEN, 6, false);
+    if (p > 0.55) {
+      g.save(); g.globalAlpha = clamp((p - 0.55) / 0.45);
+      for (let i = 0; i < 7; i++) { const th = i / 7 * 6.28, pr = 1 + 0.1 * Math.sin(pl.time * 3 + i), ox = bx + Math.cos(th) * 44 * pr, oy = by - 50 + Math.sin(th) * 44 * pr; g.fillStyle = 'rgba(40,70,58,0.95)'; g.strokeStyle = GREEN; g.lineWidth = 3; g.beginPath(); g.arc(ox, oy, 24, 0, 7); g.fill(); g.stroke(); }
+      g.fillStyle = 'rgba(40,70,58,0.95)'; g.strokeStyle = GREEN; g.lineWidth = 3; g.beginPath(); g.arc(bx, by - 50, 24, 0, 7); g.fill(); g.stroke();
+      text(g, '治療性複製', bx, by + 95, { size: 42, align: 'center', weight: 900, color: GREEN });
+      text(g, '只做細胞／組織・修補、治病', bx, by + 140, { size: 28, align: 'center', color: MUTE });
+      g.restore();
+    }
+  }
+}
+// ===================================================================
+// 結論：細胞命運可以倒轉（招牌地景，球被抬回山頂）
+// ===================================================================
+function drawConclusion(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '複製真正的意義', 960, 110, { size: 60, align: 'center', weight: 900, color: TEAL });
+  const s3 = since(pl, 3);
+  if (pl.show < 3) {
+    const a = appear(pl, 1, 0.5); g.save(); g.globalAlpha = a;
+    drawSheep(g, 700, 430, 1.35); drawSheep(g, 1220, 430, 1.35);
+    text(g, '≠', 960, 448, { size: 80, align: 'center', weight: 900, color: RED });
+    text(g, '複製 ≠ 複製貼上一個你', 960, 630, { size: 50, align: 'center', weight: 800, color: '#e8eef8' });
+    g.restore();
+    if (pl.show >= 2) {
+      ['粒線體', '後天開關', '細胞年齡'].forEach((s, i) => { const aa = appear(pl, 2, 0.3 + i * 0.22); g.save(); g.globalAlpha = aa; const cx = 560 + i * 400; roundRect(g, cx - 150, 730, 300, 72, 36); g.fillStyle = 'rgba(20,30,52,0.9)'; g.fill(); g.strokeStyle = ORANGE; g.lineWidth = 3; g.stroke(); text(g, s, cx, 777, { size: 34, align: 'center', weight: 800, color: ORANGE }); g.restore(); });
+      text(g, '都讓複製體成為一個獨立的個體', 960, 880, { size: 36, align: 'center', color: MUTE, alpha: appear(pl, 2, 0.6) });
+    }
+  } else {
+    const a = appear(pl, 3, 0.5); g.save(); g.globalAlpha = a;
+    const X0 = 360, X1 = 1560, yT = 520, yB = 780;
+    const curveY = u => lerp(yB, yT, smooth(clamp((u - 0.1) / 0.8)));
+    g.strokeStyle = BLUE; g.lineWidth = 5; g.beginPath();
+    for (let i = 0; i <= 60; i++) { const u = i / 60, x = lerp(X0, X1, u); i ? g.lineTo(x, curveY(u)) : g.moveTo(x, curveY(u)); } g.stroke();
+    // 山頂＝全能
+    text(g, '全能', lerp(X0, X1, 0.88), yT - 74, { size: 30, align: 'center', color: TEAL });
+    // 上升箭頭（谷底 → 山頂）
+    arrow(g, lerp(X0, X1, 0.22), curveY(0.22) - 46, lerp(X0, X1, 0.78), curveY(0.78) - 54, TEAL, 6);
+    const pr = smooth(clamp(s3 / 1.6)), bu = lerp(0.14, 0.87, pr), bx = lerp(X0, X1, bu), by = curveY(bu) - BR - 2;
+    drawBall(g, bx, by, pr * 6, TEAL);
+    text(g, '一個已經定型的細胞，命運可以倒轉', 960, 905, { size: 48, align: 'center', weight: 900, color: YELLOW });
+    text(g, '從桃莉 → iPS 細胞 → 再生醫學', 960, 944, { size: 36, align: 'center', color: TEAL, alpha: appear(pl, 3, 0.9) });
+    g.restore();
+  }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = {
+  teaser: [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 5, show: 3 }, { t: 9, do: 'end' }],
+  genome: [{ t: 0.2, show: 1 }, { t: 3, show: 2 }, { t: 7.5, show: 3 }, { t: 13, do: 'end' }],
+  diff: [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 7, do: 'end' }],
+  scnt: [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 5.5, show: 3 }, { t: 10, do: 'end' }],
+  procedure: [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 4, show: 3 }, { t: 6, show: 4 }, { t: 8.5, show: 5 }, { t: 13, do: 'end' }],
+  stats: [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 4.5, show: 3 }, { t: 7, show: 4 }, { t: 12, do: 'end' }],
+  notcopy: [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 6.5, show: 3 }, { t: 11, do: 'end' }],
+  telomere: [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 11, show: 3 }, { t: 15, do: 'end' }],
+  ethics: [{ t: 0.5, show: 1 }, { t: 3, show: 2 }, { t: 8, do: 'end' }],
+  ipsc: [{ t: 0.3, show: 1 }, { t: 2, show: 2 }, { t: 4.8, show: 3 }, { t: 9, do: 'end' }],
+  conclusion: [{ t: 0.5, show: 1 }, { t: 2.5, show: 2 }, { t: 4.5, show: 3 }, { t: 9, do: 'end' }],
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["teaser","預告"],["genome","每個細胞都有同一份 DNA"],["diff","山坡與球：細胞定型"],["scnt","把球推回山頂"],["procedure","核移植的步驟"],["stats","277 次才成功 1 次"],["notcopy","複製體不是同一個"],["telomere","端粒"],["ethics","爭議"],["ipsc","不用卵子的重編程"],["conclusion","結論"]],
+  make: k => new Player(k, {}, DEMO[k]),
+  draw,
+});
+</script>
+</body>
+</html>

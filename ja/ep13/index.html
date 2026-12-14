@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base href="../../ep13/">
+<script src="../shared/i18n/ja/ep13.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太陽系の果てに、本当に壁がある？｜講科普 インタラクティブ・シミュレーション</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep13/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep13/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep13/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep13/">
+<meta name="description" content="太陽が吹き出した泡を通り抜け、「火の壁」がなぜ燃やさないのか、何から守ってくれるのかを見てみましょう。太陽を台北に置くと、一番近い恒星は台南になります。">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../ja/">← 一覧</a><span class="title">第 13 回｜太陽系の果てに、本当に壁がある？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep13">ソースコード</a><a class="yt" href="https://www.youtube.com/@講科普">▶ 動画（中国語）</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep13/">繁體中文</option><option value="../zh-cn/ep13/">简体中文</option><option value="../en/ep13/">English</option><option value="../ja/ep13/" selected>日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>太陽系の果てに、本当に壁がある？</h1><p>太陽が吹き出した泡を通り抜け、「火の壁」がなぜ燃やさないのか、何から守ってくれるのかを見てみましょう。太陽を台北に置くと、一番近い恒星は台南になります。</p><p>理解を助けるための簡略化したシミュレーションです。大きさ・色・速さは実際の比率ではありません。スペースキーで一時停止、左右キーで場面を切り替えます。</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import { ready } from './globe.mjs';
+import { clamp, lerp, smooth, text, C } from './kit.mjs';
+import * as A from './scenes_a.mjs';
+import * as B from './scenes_b.mjs';
+import * as D from './scenes_c.mjs';
+const DRAW = { hook: A.hook, voyage: A.voyage, bubble: A.bubble, door: A.door, ring: A.ring, firewall: B.firewall, shield: B.shield, shrink: B.shrink, messenger: B.messenger, map: B.map, vortex: D.vortex, oort: D.oort, taiwan: D.taiwan, dust: D.dust, outro: D.outro };
+const SCENES = Object.fromEntries(Object.keys(DRAW).map(k => [k, o => ({ kind: k, ...o })]));
+
+// ===== 播放（與第 3~12 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080); const k = pl.def.kind; const zz = 1 + (k === 'site' ? 0 : .035) * (.5 - .5 * Math.cos(pl.time * .22)); g.save(); g.translate(960, 500); g.scale(zz, zz); g.translate(-960, -500); DRAW[k](g, pl); g.restore();   // 極慢的鏡頭推移，避免完全靜止
+  if (!['hook', 'outro', 'site'].includes(k)) { g.save(); g.font = '600 24px -apple-system, "PingFang TC", sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(255,255,255,.45)'; g.fillText('示意模擬', 1896, 38); g.restore(); }
+  if (k !== 'outro') { const fo = clamp((pl.time - (pl.end - .6)) / .6); if (fo > 0) { g.fillStyle = `rgba(0,0,0,${fo})`; g.fillRect(0, 0, 1920, 1080); } }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = Object.fromEntries(Object.entries({"hook": 7, "voyage": 10, "bubble": 13, "door": 13, "ring": 10, "firewall": 17, "shield": 14, "shrink": 11, "messenger": 11, "map": 8, "vortex": 6, "oort": 11, "taiwan": 14, "dust": 10, "outro": 12}).map(([k, n]) => [k, [...Array.from({ length: n }, (_, i) => ({ t: .2 + i * 6, show: i + 1 })), { t: n * 6 + 1, do: 'end' }]]));
+const resetState = () => {};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["hook","看不見的邊界"],["voyage","兩艘停不下來的船"],["bubble","太陽吹出的泡泡"],["door","像門一樣的邊界"],["ring","被太陽敲響"],["firewall","燒不起來的火牆"],["shield","我們的屋頂"],["shrink","縮小的屋頂"],["messenger","自己寄信回來的牆"],["map","最新的地圖"],["vortex","牆邊的漩渦"],["oort","還沒到盡頭"],["taiwan","把比鄰星放到台南"],["dust","越快越像一道牆"],["outro","寄出去的信"]],
+  make: k => (resetState(), new Player(k, {}, DEMO[k])),
+  draw,
+  ready: ready,
+});
+</script>
+</body>
+</html>

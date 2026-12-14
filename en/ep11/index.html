@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep11/">
+<script src="../shared/i18n/en/ep11.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Musk: one in billions that this is real｜Are we in a simulation?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep11/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep11/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep11/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep11/">
+<meta name="description" content="Three doors, the Game of Life, the double slit, cosmic rays: if the universe were a program, could we tell from the inside?">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 11｜Musk: one in billions that this is real｜Are we in a simulation?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep11">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=-N_G8VZXgVM">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep11/">繁體中文</option><option value="../zh-cn/ep11/">简体中文</option><option value="../en/ep11/" selected>English</option><option value="../ja/ep11/">日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>Musk: one in billions that this is real｜Are we in a simulation?</h1><p>Three doors, the Game of Life, the double slit, cosmic rays: if the universe were a program, could we tell from the inside?</p><p>A simplified simulation to aid understanding. Sizes, colors and speeds are not to scale. Press Space to pause and the arrow keys to change scenes.</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀（與第 6~9 集一致）=====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', RED = '#ff5a6e', MUTE = '#7d8aa6';
+const EARTH = '#4da6ff', VIOLET = '#b39cff', GOLD = '#f0c27a';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// ===== 情境 =====
+const SCENES = {
+  hook:    () => ({ kind: 'hook' }),
+  dream:   () => ({ kind: 'dream' }),
+  pong:    () => ({ kind: 'pong' }),
+  doors:   () => ({ kind: 'doors' }),
+  tree:    () => ({ kind: 'tree' }),
+  life:    (o) => ({ kind: 'life', mode: o.mode ?? 'normal' }),
+  planck:  (o) => ({ kind: 'planck', zoom: o.zoom ?? 14 }),
+  slit:    () => ({ kind: 'slit' }),
+  cosmic:  () => ({ kind: 'cosmic' }),
+  qubits:  () => ({ kind: 'qubits' }),
+  scale:   () => ({ kind: 'scale' }),
+  outro:   () => ({ kind: 'outro' }),
+};
+
+// ===== 播放（與第 3~9 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+const since = (pl, i) => pl.show >= i ? pl.time - (pl.showT[i] ?? 0) : 0;
+
+// ===== 共用繪圖 =====
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true, font = FONT } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${font}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+const hash = i => { let t = Math.imul(i + 0x9E3779B9, 0x85EBCA6B); t ^= t >>> 13; t = Math.imul(t, 0xC2B2AE35); t ^= t >>> 16; return (t >>> 0) / 4294967296; };
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function star(g, x, y, r, col = '#fff', alpha = 1) {
+  g.save(); g.globalAlpha *= alpha;
+  g.fillStyle = col; g.globalAlpha *= 0.3; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
+  g.globalAlpha = alpha; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.restore();
+}
+function glow(g, x, y, r, col, a = 1) {
+  g.save(); const grd = g.createRadialGradient(x, y, 0, x, y, r);
+  grd.addColorStop(0, col); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.globalAlpha = a; g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore();
+}
+const SUPD = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const sup = n => String(n).replace('-', '⁻').replace(/\d/g, d => SUPD[d]);
+const tri = u => { const m = ((u % 2) + 2) % 2; return m < 1 ? m : 2 - m; };   // 0→1→0 三角波
+const fadeOut = (g, pl, dur = 0.6) => {                      // 每段結尾淡到黑，接下一段不跳
+  const fo = clamp((pl.time - (pl.end - dur)) / dur);
+  if (fo > 0) { g.fillStyle = `rgba(0,0,0,${fo})`; g.fillRect(0, 0, 1920, 1080); }
+};
+const SKY = M.starField(700, 1111);
+function nightSky(g, t, bright = 1) {
+  bg(g, '#070c1c', '#02030a');
+  glow(g, 1320, 400, 520, 'rgba(120,90,210,0.32)', bright);
+  glow(g, 560, 720, 460, 'rgba(50,140,210,0.28)', bright);
+  for (const s of SKY) { const tw = 0.6 + 0.4 * Math.sin(t * 1.5 + s.tw); star(g, s.x * 1920, s.y * 1080, 0.7 + s.m * 1.8, '#d6e4ff', 0.65 * s.m * tw * bright); }
+}
+// 先畫在低解析度畫布、再用「最近鄰」放大 → 像素格效果
+const OFF = document.createElement('canvas');
+function pixelate(g, drawFn, block) {
+  const w = Math.max(2, Math.round(1920 / block)), h = Math.max(2, Math.round(1080 / block));
+  OFF.width = w; OFF.height = h;
+  const o = OFF.getContext('2d'); o.setTransform(w / 1920, 0, 0, h / 1080, 0, 0); drawFn(o);
+  g.save(); g.imageSmoothingEnabled = false; g.drawImage(OFF, 0, 0, w, h, 0, 0, 1920, 1080); g.restore();
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const k = pl.def.kind;
+  ({ hook: drawHook, dream: drawDream, pong: drawPong, doors: drawDoors, tree: drawTree, life: drawLife,
+     planck: drawPlanck, slit: drawSlit, cosmic: drawCosmic, qubits: drawQubits, scale: drawScale, outro: drawOutro })[k](g, pl);
+  if (pl.caption) text(g, pl.caption, 960, 1015, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (['tree', 'planck', 'slit', 'cosmic', 'qubits', 'scale'].includes(k)) {
+    g.save(); g.font = `600 26px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillText('示意模型・非真實比例', 1900, 40); g.restore();
+  }
+  if (k !== 'outro') fadeOut(g, pl);
+}
+
+// ===== 1. hook：像素格一級一級解析成星空 =====
+function drawHook(g, pl) {
+  const LV = [192, 120, 64, 32, 16, 8, 4, 2, 1];
+  const k = pl.show >= 1 ? Math.min(LV.length - 1, Math.floor(since(pl, 1) / 1.3)) : 0;
+  const block = LV[k];
+  const sky = o => nightSky(o, pl.time, 1);
+  if (block > 1) pixelate(g, sky, block); else sky(g);
+  const w = Math.round(1920 / block), h = Math.round(1080 / block);
+  text(g, `解析度 ${w} × ${h}`, 60, 80, { size: 30, color: TEAL, weight: 600, font: 'Menlo, monospace' });
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.7);
+    g.fillStyle = `rgba(0,0,0,${0.45 * a})`; g.fillRect(0, 0, 1920, 1080);
+    text(g, '活在真實世界的機率', 960, 450, { size: 50, align: 'center', alpha: a, color: '#cfd8ea' });
+    const pulse = 1 + 0.03 * Math.sin(pl.time * 3);
+    g.save(); g.translate(960, 600); g.scale(pulse, pulse);
+    text(g, '1 ／ 幾十億', 0, 0, { size: 130, align: 'center', alpha: a, color: YELLOW });
+    g.restore();
+  }
+  if (pl.show >= 3) text(g, '這個宇宙，是不是一個程式呢？', 960, 960, { size: 54, align: 'center', alpha: appear(pl, 3, 0.8) });
+}
+
+// ===== 2. dream：粒子蝴蝶 → 方格世界 → 兩顆藥丸 =====
+const NP = 520;
+const PT = Array.from({ length: NP }, (_, i) => {
+  const th = (i / NP) * Math.PI * 12;                       // 蝴蝶曲線
+  const r = Math.exp(Math.sin(th)) - 2 * Math.cos(4 * th) + Math.pow(Math.sin((2 * th - Math.PI) / 24), 5);
+  const gx = i % 26, gy = Math.floor(i / 26);               // 方格
+  const left = i < NP / 2, j = left ? i : i - NP / 2, u = j / (NP / 2) * Math.PI * 2;
+  return { bx: Math.sin(th) * r, by: -Math.cos(th) * r, gx: 300 + gx * 52.8, gy: 175 + gy * 36,
+           left, cu: u, s: hash(i) };
+});
+function capsulePt(u, cx, cy, ang) {                         // 膠囊輪廓上的點
+  const L = 130, R = 62, per = 2 * L + 2 * Math.PI * R, d = (u / (Math.PI * 2)) * per;
+  let x, y;
+  if (d < L) { x = -L / 2 + d; y = -R; }
+  else if (d < L + Math.PI * R) { const a = -Math.PI / 2 + (d - L) / R; x = L / 2 + Math.cos(a) * R; y = Math.sin(a) * R; }
+  else if (d < 2 * L + Math.PI * R) { x = L / 2 - (d - L - Math.PI * R); y = R; }
+  else { const a = Math.PI / 2 + (d - 2 * L - Math.PI * R) / R; x = -L / 2 + Math.cos(a) * R; y = Math.sin(a) * R; }
+  const c = Math.cos(ang), s = Math.sin(ang);
+  return [cx + x * c - y * s, cy + x * s + y * c];
+}
+function drawDream(g, pl) {
+  bg(g, '#0d0a1c', '#04030a');
+  const t = pl.time;
+  const flap = 0.3 + 0.7 * Math.abs(Math.cos(t * 2.1));
+  const a2 = appear(pl, 2, 1.6), a3 = appear(pl, 3, 1.6);
+  const angL = 0.5 + Math.sin(t * 0.7) * 0.25, angR = -0.5 + Math.sin(t * 0.6 + 1) * 0.25;
+  for (let i = 0; i < NP; i++) {
+    const p = PT[i];
+    const bx = 960 + p.bx * 118 * flap + Math.sin(t * 0.5) * 40, by = 520 + p.by * 118 + Math.sin(t * 0.8) * 20;
+    const wob = Math.sin(t * 2 + p.s * 9) * 3;
+    const gx = p.gx + wob, gy = p.gy + Math.cos(t * 2 + p.s * 7) * 3;
+    const [cx, cy] = capsulePt(p.cu + t * 0.25, p.left ? 690 : 1230, 540, p.left ? angL : angR);
+    let x = lerp(bx, gx, smooth(a2)), y = lerp(by, gy, smooth(a2));
+    x = lerp(x, cx, smooth(a3)); y = lerp(y, cy, smooth(a3));
+    const col = a3 > 0.5 ? (p.left ? RED : BLUE) : (a2 > 0.5 ? TEAL : (p.s > 0.5 ? VIOLET : GOLD));
+    star(g, x, y, 2.2, col, 0.85);
+  }
+  if (a3 > 0) {
+    for (const [cx, left, ang] of [[690, true, angL], [1230, false, angR]]) {
+      g.save(); g.globalAlpha = 0.35 * a3; g.translate(cx, 540); g.rotate(ang);
+      roundRect(g, -127, -60, 254, 120, 60); g.fillStyle = left ? RED : BLUE; g.fill(); g.restore();
+    }
+  }
+  const lab = pl.show >= 3 ? ['一九九九　駭客任務', 3] : pl.show >= 2 ? ['一六四一　笛卡兒：如果有個惡魔在騙我呢？', 2] : pl.show >= 1 ? ['約兩千三百年前　莊周夢蝶', 1] : null;
+  if (lab) text(g, lab[0], 960, 980, { size: 46, align: 'center', color: '#e8e0ff', alpha: appear(pl, lab[1], 0.8) });
+}
+
+// ===== 3. pong：兩條線一個點 → 一代代進化 → 幾十億台 =====
+function pongFrame(g, t, stage, ox = 0, oy = 0, sc = 1) {
+  // stage 0：最原始的黑白方塊；1~3 越來越細緻
+  g.save(); g.translate(ox, oy); g.scale(sc, sc);
+  const bx = 140 + tri(t * 0.55) * 1640, by = 120 + tri(t * 0.83 + 0.3) * 840;
+  const ly = clamp(by - 80 + Math.sin(t * 1.3) * 40, 60, 860), ry = clamp(by - 80 + Math.sin(t * 1.1 + 2) * 50, 60, 860);
+  if (stage === 0) {
+    g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+    g.fillStyle = '#fff';
+    for (let y = 40; y < 1040; y += 60) g.fillRect(950, y, 20, 30);
+    g.fillRect(80, ly, 30, 160); g.fillRect(1810, ry, 30, 160); g.fillRect(bx - 18, by - 18, 36, 36);
+  } else {
+    const grd = g.createLinearGradient(0, 0, 0, 1080);
+    grd.addColorStop(0, stage >= 3 ? '#0b2a3a' : '#101830'); grd.addColorStop(1, stage >= 3 ? '#05121a' : '#060a14');
+    g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+    if (stage >= 2) {                                         // 透視地板格線
+      g.strokeStyle = 'rgba(63,224,208,0.25)'; g.lineWidth = 2;
+      for (let i = -10; i <= 10; i++) { g.beginPath(); g.moveTo(960 + i * 40, 560); g.lineTo(960 + i * 260, 1080); g.stroke(); }
+      for (let k = 0; k < 10; k++) { const y = 560 + Math.pow(k / 10 + ((t * 0.4) % 0.1), 2) * 520; g.beginPath(); g.moveTo(0, y); g.lineTo(1920, y); g.stroke(); }
+    }
+    for (let k = 1; k <= (stage >= 2 ? 8 : 0); k++) glow(g, bx - (bx - 960) * 0, by, 0, '#000', 0);
+    // 殘影
+    for (let k = 6; k >= 1; k--) { const tt = t - k * 0.03; const x = 140 + tri(tt * 0.55) * 1640, y = 120 + tri(tt * 0.83 + 0.3) * 840; star(g, x, y, 14, ORANGE, 0.08 * (7 - k)); }
+    const pad = (x, y, col) => { g.save(); g.shadowColor = col; g.shadowBlur = stage * 12; roundRect(g, x, y, 30, 160, stage >= 2 ? 15 : 4); g.fillStyle = col; g.fill(); g.restore(); };
+    pad(80, ly, TEAL); pad(1810, ry, VIOLET);
+    if (stage >= 3) { const gr = g.createRadialGradient(bx - 8, by - 8, 2, bx, by, 26); gr.addColorStop(0, '#fff'); gr.addColorStop(1, ORANGE); g.fillStyle = gr; g.beginPath(); g.arc(bx, by, 24, 0, 7); g.fill(); glow(g, bx, by, 90, 'rgba(255,154,90,0.6)', 0.8); }
+    else { g.fillStyle = ORANGE; g.beginPath(); g.arc(bx, by, 20, 0, 7); g.fill(); }
+  }
+  g.restore();
+}
+function drawPong(g, pl) {
+  const t = pl.time;
+  let stage = 0, block = 16;
+  if (pl.show >= 2) { const k = Math.floor(since(pl, 2) / 1.6); stage = Math.min(3, 1 + Math.floor(k / 2)); block = [10, 6, 3, 1, 1, 1][Math.min(5, k)]; }
+  if (pl.show < 4) {
+    if (block > 1) pixelate(g, o => pongFrame(o, t, stage), block); else pongFrame(g, t, stage);
+    const yr = pl.show >= 2 ? Math.round(lerp(1972, 2016, smooth(clamp(since(pl, 2) / 7)))) : 1972;
+    text(g, `${yr}`, 1860, 90, { size: 56, align: 'right', color: '#fff', font: 'Menlo, monospace' });
+  }
+  if (pl.show >= 3 && pl.show < 4) {                         // 細緻度曲線：1972→2016 實線，往後虛線
+    const a = appear(pl, 3, 0.6);
+    g.save(); g.globalAlpha = a;
+    roundRect(g, 1100, 560, 760, 440, 18); g.fillStyle = 'rgba(5,8,16,0.82)'; g.fill();
+    const X = u => 1170 + u * 630, Y = v => 940 - v * 320;
+    g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(1), Y(0)); g.moveTo(X(0), Y(0)); g.lineTo(X(0), Y(1.05)); g.stroke();
+    const grow = clamp(since(pl, 3) / 3);
+    g.strokeStyle = TEAL; g.lineWidth = 6; g.beginPath();
+    for (let u = 0; u <= 0.35 * Math.min(1, grow * 2); u += 0.01) { const v = Math.pow(u / 0.35, 3) * 0.3; u === 0 ? g.moveTo(X(u), Y(v)) : g.lineTo(X(u), Y(v)); } g.stroke();
+    if (grow > 0.5) { g.setLineDash([14, 10]); g.strokeStyle = YELLOW; g.beginPath(); const e = 0.35 + 0.65 * ((grow - 0.5) * 2);
+      for (let u = 0.35; u <= e; u += 0.01) { const v = 0.3 + (u - 0.35) / 0.65 * 0.72; u === 0.35 ? g.moveTo(X(u), Y(v)) : g.lineTo(X(u), Y(v)); } g.stroke(); g.setLineDash([]); }
+    g.restore();
+    text(g, '1972', X(0), 980, { size: 26, align: 'center', color: MUTE, alpha: a, weight: 600 });
+    text(g, '2016', X(0.35), 980, { size: 26, align: 'center', color: MUTE, alpha: a, weight: 600 });
+    text(g, '一萬年後？', X(1), 980, { size: 28, align: 'right', color: YELLOW, alpha: a * clamp(grow * 2 - 1) });
+    text(g, '畫面細緻度', 1180, 610, { size: 30, color: '#fff', alpha: a });
+  }
+  if (pl.show >= 4) {                                         // 螢幕一直複製：1→4→16→64→256
+    const k = Math.min(4, Math.floor(since(pl, 4) / 1.3));
+    const n = Math.pow(2, k), w = 1920 / n, h = 1080 / n;
+    for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
+      const id = iy * n + ix;
+      g.save(); g.beginPath(); g.rect(ix * w + 2, iy * h + 2, w - 4, h - 4); g.clip();
+      pongFrame(g, t + hash(id) * 9, 3, ix * w, iy * h, 1 / n); g.restore();
+    }
+    if (pl.show >= 5) {                                       // 其中一個被框起來：哪一個是真的？
+      const a = appear(pl, 5, 0.5), id = 137 % (n * n), ix = id % n, iy = Math.floor(id / n);
+      g.save(); g.globalAlpha = a; g.strokeStyle = YELLOW; g.lineWidth = 6; g.strokeRect(ix * w, iy * h, w, h); g.restore();
+      g.fillStyle = `rgba(0,0,0,${0.35 * a})`; g.fillRect(0, 900, 1920, 180);
+      text(g, '哪一個，才是真的？', 960, 1000, { size: 58, align: 'center', color: YELLOW, alpha: a });
+    } else text(g, '幾十億台機器，同時在跑', 960, 1000, { size: 54, align: 'center', alpha: appear(pl, 4, 0.6) });
+  }
+}
+
+// ===== 4. doors：伯斯特隆姆三扇門 → 算力帳 → 行星電腦 =====
+const DOORS = [{ x: 480, col: RED, lab: '① 文明先滅亡' }, { x: 960, col: MUTE, lab: '② 沒興趣模擬' }, { x: 1440, col: TEAL, lab: '③ 我們在模擬裡' }];
+function drawDoors(g, pl) {
+  bg(g, '#0b0f1e', '#040610');
+  const t = pl.time;
+  const up = pl.show >= 5 ? smooth(appear(pl, 5, 1.0)) : 0;     // 門往上退場
+  g.save(); g.translate(0, -up * 1100);
+  for (let i = 0; i < 3; i++) {
+    const d = DOORS[i], open = smooth(appear(pl, i + 1, 1.0));
+    const all = pl.show >= 4 ? 0.75 + 0.25 * Math.sin(t * 3 + i) : 1;
+    const x = d.x - 140, y = 240, w = 280, h = 500;
+    glow(g, d.x, y + h * 0.6, 420 * open, d.col, 0.45 * open * all);
+    g.fillStyle = '#05070d'; g.fillRect(x, y, w, h);
+    g.save(); g.globalAlpha = open * all; const gr = g.createLinearGradient(x, y, x, y + h); gr.addColorStop(0, '#fff'); gr.addColorStop(1, d.col); g.fillStyle = gr; g.fillRect(x + 6, y + 6, w - 12, h - 12); g.restore();
+    const pw = w * (1 - 0.82 * open);                          // 門板往左轉開（透視變窄）
+    g.fillStyle = '#26314d'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + pw, y + 30 * open); g.lineTo(x + pw, y + h - 30 * open); g.lineTo(x, y + h); g.closePath(); g.fill();
+    g.strokeStyle = '#4a5a80'; g.lineWidth = 6; g.strokeRect(x, y, w, h);
+    star(g, x + pw - 26, y + h / 2, 7, GOLD, 1 - open * 0.5);
+    text(g, d.lab, d.x, 830, { size: 40, align: 'center', color: open > 0.1 ? '#fff' : MUTE, alpha: 0.3 + 0.7 * open });
+  }
+  if (pl.show >= 4) text(g, '三扇門，至少有一扇是真的', 960, 150, { size: 52, align: 'center', color: YELLOW, alpha: appear(pl, 4, 0.6) });
+  g.restore();
+  if (pl.show >= 5) {                                         // 乘法鏈：一千億人 × 五十年 × 三千萬秒 × 腦算力
+    const a = up;
+    const CH = [['1000 億', '個人'], ['50', '年／人'], ['3000 萬', '秒／年'], [`10${sup(14)}～10${sup(17)}`, '次／秒・腦']];
+    const n = Math.min(CH.length, Math.floor(since(pl, 5) / 1.1));
+    let x = 140;
+    for (let i = 0; i < CH.length; i++) {
+      const v = appear(pl, 5, 0.01) * clamp((since(pl, 5) - i * 1.1) / 0.5);
+      if (v <= 0) break;
+      g.save(); g.globalAlpha = v * a; roundRect(g, x, 230, 330, 160, 20); g.fillStyle = '#16213a'; g.fill(); g.strokeStyle = TEAL; g.lineWidth = 3; g.stroke(); g.restore();
+      text(g, CH[i][0], x + 165, 315, { size: 52, align: 'center', color: '#fff', alpha: v * a });
+      text(g, CH[i][1], x + 165, 365, { size: 28, align: 'center', color: MUTE, alpha: v * a, weight: 600 });
+      if (i < CH.length - 1) text(g, '×', x + 375, 330, { size: 60, align: 'center', color: MUTE, alpha: v * a });
+      x += 420;
+    }
+    if (n >= CH.length) {
+      const v = clamp((since(pl, 5) - CH.length * 1.1) / 1.2);
+      const e = Math.round(lerp(0, 36, smooth(v)));
+      text(g, `＝ 10${sup(Math.max(1, Math.min(33, e)))}～10${sup(Math.max(1, e))} 次運算`, 960, 530, { size: 78, align: 'center', color: YELLOW, alpha: v * a });
+    }
+  }
+  if (pl.show >= 6) {                                         // 行星電腦：一秒 10^42 次，進度條一眨眼填滿
+    const a = appear(pl, 6, 0.6), s6 = since(pl, 6);
+    const px = 420, py = 820, R = 150;
+    glow(g, px, py, 260, 'rgba(63,224,208,0.5)', a * (0.6 + 0.3 * Math.sin(t * 4)));
+    g.save(); g.globalAlpha = a; g.beginPath(); g.arc(px, py, R, 0, 7); g.fillStyle = '#0d2a33'; g.fill(); g.clip();
+    g.strokeStyle = TEAL; g.lineWidth = 3;
+    for (let i = 0; i < 14; i++) { const yy = py - R + i * 22; const off = ((t * 120 + i * 40) % 300); g.beginPath(); g.moveTo(px - R, yy); g.lineTo(px - R + off, yy); g.lineTo(px - R + off + 20, yy + 11); g.lineTo(px + R, yy + 11); g.stroke(); }
+    g.restore();
+    text(g, `行星電腦　10${sup(42)} 次／秒`, px, py + R + 60, { size: 36, align: 'center', color: TEAL, alpha: a });
+    const fill = pl.show >= 7 ? clamp(since(pl, 7) / 0.25) : 0, s7 = since(pl, 7);
+    const bx = 700, by = 770, bw = 1100, bh = 70;
+    g.save(); g.globalAlpha = a; roundRect(g, bx, by, bw, bh, 14); g.fillStyle = '#121a2c'; g.fill();
+    if (fill > 0) { roundRect(g, bx, by, bw * fill, bh, 14); g.fillStyle = fill >= 1 ? YELLOW : TEAL; g.fill(); }
+    g.restore();
+    text(g, '人類有史以來，所有人的所有念頭', bx, by - 22, { size: 34, color: '#fff', alpha: a });
+    if (fill >= 1) {
+      const f = clamp((s7 - 0.4) / 0.5);
+      glow(g, bx + bw, by + bh / 2, 180 * (1 + 0.3 * Math.sin(t * 8)), 'rgba(255,204,77,0.8)', f * 0.7);
+      text(g, '用不到百萬分之一的算力，跑一秒', bx + bw / 2, by + bh + 80, { size: 46, align: 'center', color: YELLOW, alpha: f });
+    }
+  }
+}
+
+// ===== 5. tree：真實宇宙長出模擬、模擬再長模擬；你是真的機率 =====
+function drawTree(g, pl) {
+  bg(g, '#0a0f1f', '#03050b');
+  const t = pl.time;
+  const rx = 600, ry = 150;
+  const N = pl.show >= 3 ? Math.round(Math.pow(10, lerp(1, 6, smooth(clamp(since(pl, 3) / 6))))) : 10;
+  const vis1 = pl.show >= 1 ? Math.min(40, Math.round(lerp(10, 40, clamp((N - 10) / 200)))) : 0;
+  const grow1 = smooth(appear(pl, 1, 1.2));
+  const L1 = [];
+  for (let i = 0; i < vis1; i++) {
+    const u = vis1 === 1 ? 0.5 : i / (vis1 - 1);
+    const x = lerp(140, 1060, u), y = 430 + Math.sin(i * 1.7) * 18;
+    const v = clamp(grow1 * vis1 - i * 0.6);
+    L1.push([x, y, v]);
+    if (v > 0) { g.strokeStyle = `rgba(63,224,208,${0.35 * v})`; g.lineWidth = 2; g.beginPath(); g.moveTo(rx, ry); g.lineTo(lerp(rx, x, v), lerp(ry, y, v)); g.stroke(); }
+  }
+  const g4 = smooth(appear(pl, 4, 2.0));
+  if (g4 > 0) {                                               // 第二、三層
+    L1.forEach(([x, y], i) => {
+      for (let j = 0; j < 4; j++) {
+        const x2 = x + (j - 1.5) * 22, y2 = 640 + (hash(i * 7 + j) - 0.5) * 30, v = clamp(g4 * 2 - (i % 5) * 0.15);
+        if (v <= 0) continue;
+        g.strokeStyle = `rgba(179,156,255,${0.3 * v})`; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(lerp(x, x2, v), lerp(y, y2, v)); g.stroke();
+        star(g, x2, y2, 3, VIOLET, 0.8 * v);
+        const v3 = clamp(g4 * 2 - 1 - (i % 5) * 0.1);
+        for (let k = 0; k < 3 && v3 > 0; k++) {
+          const x3 = x2 + (k - 1) * 7, y3 = 820 + (hash(i * 31 + j * 5 + k) - 0.5) * 40;
+          g.strokeStyle = `rgba(111,168,255,${0.25 * v3})`; g.beginPath(); g.moveTo(x2, y2); g.lineTo(x3, y3); g.stroke();
+          star(g, x3, y3, 2, BLUE, 0.7 * v3);
+        }
+      }
+    });
+    text(g, '模擬裡，再跑模擬', 600, 1000, { size: 44, align: 'center', color: VIOLET, alpha: g4 });
+  }
+  for (const [x, y, v] of L1) if (v > 0) { glow(g, x, y, 26, 'rgba(63,224,208,0.6)', v * (0.6 + 0.4 * Math.sin(t * 2 + x))); star(g, x, y, 5, TEAL, v); }
+  // 真實宇宙（根）
+  const rootR = lerp(26, 14, g4);
+  glow(g, rx, ry, 110, 'rgba(240,194,122,0.7)', 0.8 + 0.2 * Math.sin(t * 2));
+  star(g, rx, ry, rootR, GOLD, 1);
+  text(g, '真實宇宙（只有一個）', rx, ry - 50, { size: 36, align: 'center', color: GOLD });
+  if (pl.show >= 1) text(g, `模擬宇宙 × ${N.toLocaleString('en-US')}`, 600, 520, { size: 34, align: 'center', color: TEAL, alpha: grow1 });
+  if (pl.show >= 2) {                                         // 右側：P = 1/(N+1)
+    const a = appear(pl, 2, 0.6);
+    g.save(); g.globalAlpha = a; roundRect(g, 1200, 150, 640, 760, 22); g.fillStyle = 'rgba(12,18,34,0.9)'; g.fill(); g.restore();
+    text(g, '你是真實那一個的機率', 1520, 230, { size: 36, align: 'center', color: '#fff', alpha: a });
+    text(g, `1 ／ ${(N + 1).toLocaleString('en-US')}`, 1520, 340, { size: 70, align: 'center', color: YELLOW, alpha: a });
+    const X = l => 1280 + l / 6 * 480, Y = l => 420 + l / 6 * 420;   // log N 0~6, log P 0~-6
+    g.save(); g.globalAlpha = a; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(0), Y(6)); g.lineTo(X(6), Y(6)); g.stroke();
+    g.strokeStyle = YELLOW; g.lineWidth = 4; g.beginPath();
+    for (let l = 0; l <= 6.001; l += 0.05) { const p = Math.log10(Math.pow(10, l) + 1); l === 0 ? g.moveTo(X(l), Y(p)) : g.lineTo(X(l), Y(p)); } g.stroke();
+    const l = Math.log10(N), p = Math.log10(N + 1);
+    g.restore();
+    glow(g, X(l), Y(p), 40, 'rgba(255,204,77,0.8)', a); star(g, X(l), Y(p), 8, YELLOW, a);
+    text(g, '模擬數量 →', X(6), Y(6) + 50, { size: 26, align: 'right', color: MUTE, alpha: a, weight: 600 });
+  }
+}
+
+// ===== 6. life：康威生命遊戲（真的在跑）=====
+const LW = 260, LH = 180;
+let LIFE = null;
+const GLIDER = [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]];
+const GUN = [[24, 0], [22, 1], [24, 1], [12, 2], [13, 2], [20, 2], [21, 2], [34, 2], [35, 2], [11, 3], [15, 3], [20, 3], [21, 3], [34, 3], [35, 3], [0, 4], [1, 4], [10, 4], [16, 4], [20, 4], [21, 4], [0, 5], [1, 5], [10, 5], [14, 5], [16, 5], [17, 5], [22, 5], [24, 5], [10, 6], [16, 6], [24, 6], [11, 7], [15, 7], [12, 8], [13, 8]];
+const RPENT = [[1, 0], [2, 0], [0, 1], [1, 1], [1, 2]];
+function lifeNew(key) {
+  const L = { key, a: new Uint8Array(LW * LH), age: new Uint16Array(LW * LH), gen: 0 };
+  const put = (pat, ox, oy) => { for (const [x, y] of pat) L.a[(oy + y) * LW + ox + x] = 1; };
+  if (key === 'soup') { for (let y = 50; y < 130; y++) for (let x = 60; x < 200; x++) if (hash(x * 977 + y * 131) < 0.33) L.a[y * LW + x] = 1; L.cell = 12; L.cx = 130; L.cy = 90; L.rate = 8; }
+  if (key === 'glider') { [[48, 52], [66, 46], [44, 66], [80, 56], [58, 70], [92, 48], [36, 54]].forEach(([x, y]) => put(GLIDER, x, y)); L.cell = 26; L.cx = 82; L.cy = 72; L.rate = 9; }
+  if (key === 'gun') { put(GUN, 70, 50); L.cell = 20; L.cx = 112; L.cy = 70; L.rate = 10; }
+  if (key === 'rpent') { put(RPENT, 129, 89); L.cell = 9; L.cx = 130; L.cy = 90; L.rate = 14; }
+  return L;
+}
+function lifeStep(L) {
+  const a = L.a, n = new Uint8Array(LW * LH);
+  for (let y = 1; y < LH - 1; y++) for (let x = 1; x < LW - 1; x++) {
+    const i = y * LW + x;
+    const c = a[i - LW - 1] + a[i - LW] + a[i - LW + 1] + a[i - 1] + a[i + 1] + a[i + LW - 1] + a[i + LW] + a[i + LW + 1];
+    const v = (c === 3 || (c === 2 && a[i])) ? 1 : 0;
+    n[i] = v; L.age[i] = v ? (a[i] ? Math.min(L.age[i] + 1, 60) : 0) : 0;
+  }
+  L.a = n; L.gen++;
+}
+function lifeRender(g, L, alpha = 1) {
+  const c = L.cell, cols = Math.ceil(1920 / c), rows = Math.ceil(1080 / c);
+  const x0 = Math.round(L.cx - cols / 2), y0 = Math.round(L.cy - rows / 2);
+  g.save(); g.globalAlpha = alpha;
+  g.strokeStyle = 'rgba(80,110,160,0.12)'; g.lineWidth = 1;
+  if (c >= 16) { g.beginPath(); for (let i = 0; i <= cols; i++) { g.moveTo(i * c, 0); g.lineTo(i * c, 1080); } for (let j = 0; j <= rows; j++) { g.moveTo(0, j * c); g.lineTo(1920, j * c); } g.stroke(); }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = x0 + i, y = y0 + j; if (x < 0 || y < 0 || x >= LW || y >= LH) continue;
+    const k = y * LW + x; if (!L.a[k]) continue;
+    const ag = L.age[k];
+    g.fillStyle = ag === 0 ? '#ffffff' : ag < 4 ? TEAL : ag < 20 ? '#2fb3a8' : '#3d6fae';
+    g.fillRect(i * c + 1, j * c + 1, c - 2, c - 2);
+  }
+  g.restore();
+}
+function lifeAdvance(pl, key, i) {
+  if (!LIFE || LIFE.key !== key) LIFE = lifeNew(key);
+  const target = Math.floor(since(pl, i) * LIFE.rate);
+  let n = 0; while (LIFE.gen < target && n++ < 40) lifeStep(LIFE);
+}
+function drawRules(g, pl, s) {                               // 右上角放大鏡：四條規則輪播
+  const CASES = [
+    { c: 1, nb: [1], out: 0, lab: '鄰居少於兩個 → 孤單死掉' },
+    { c: 1, nb: [0, 2, 3, 5, 7], out: 0, lab: '多於三個 → 擁擠死掉' },
+    { c: 1, nb: [0, 5], out: 1, lab: '兩個或三個 → 活下來' },
+    { c: 0, nb: [1, 3, 8], out: 1, lab: '空格剛好三個 → 誕生' }];
+  const k = Math.floor(s / 2.4) % 4, ph = (s % 2.4) / 2.4, C = CASES[k];
+  const X = 1340, Y = 150, S = 120;
+  roundRect(g, X - 30, Y - 30, S * 3 + 60, S * 3 + 140, 24); g.fillStyle = 'rgba(8,12,24,0.92)'; g.fill(); g.strokeStyle = TEAL; g.lineWidth = 3; g.stroke();
+  const NB = [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2], [2, 0]];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { g.strokeStyle = 'rgba(255,255,255,0.25)'; g.strokeRect(X + i * S, Y + j * S, S, S); }
+  const nbIdx = [...new Set(C.nb.map(n => n % 8))];
+  for (const n of nbIdx) { const [i, j] = NB[n]; g.fillStyle = TEAL; g.fillRect(X + i * S + 8, Y + j * S + 8, S - 16, S - 16); }
+  const centerOn = ph < 0.5 ? C.c : C.out;
+  g.fillStyle = centerOn ? (ph < 0.5 ? TEAL : (C.c ? TEAL : '#fff')) : 'rgba(255,90,110,0.25)';
+  if (centerOn || ph >= 0.5) g.fillRect(X + S + 8, Y + S + 8, S - 16, S - 16);
+  if (ph >= 0.5) glow(g, X + 1.5 * S, Y + 1.5 * S, 120, C.out ? 'rgba(88,224,160,0.7)' : 'rgba(255,90,110,0.7)', clamp((ph - 0.5) * 4) * 0.6);
+  text(g, C.lab, X + 1.5 * S, Y + 3 * S + 70, { size: 34, align: 'center', color: C.out ? GREEN : RED });
+}
+function drawLife(g, pl) {
+  bg(g, '#060a14', '#020308');
+  if (pl.def.mode === 'godel') {
+    lifeAdvance(pl, 'rpent', 0);
+    lifeRender(g, LIFE);
+    text(g, `第 ${LIFE.gen} 代`, 60, 90, { size: 40, color: TEAL, font: 'Menlo, monospace' });
+    if (pl.show === 1) text(g, '只有五個格子：它最後會停下來嗎？', 960, 980, { size: 50, align: 'center', alpha: appear(pl, 1, 0.6) });
+    if (pl.show >= 2) { g.fillStyle = `rgba(0,0,0,${0.5 * appear(pl, 2, 0.5)})`; g.fillRect(0, 900, 1920, 180);
+      text(g, '算不出答案 ≠ 跑不起來', 960, 1000, { size: 58, align: 'center', color: YELLOW, alpha: appear(pl, 2, 0.6) }); }
+    return;
+  }
+  const key = pl.show >= 4 ? 'gun' : pl.show >= 3 ? 'glider' : 'soup';
+  const si = pl.show >= 4 ? 4 : pl.show >= 3 ? 3 : 0;
+  lifeAdvance(pl, key, si);
+  lifeRender(g, LIFE, key === 'soup' && pl.show >= 2 ? 0.55 : 1);
+  text(g, `第 ${LIFE.gen} 代`, 60, 90, { size: 40, color: TEAL, font: 'Menlo, monospace' });
+  if (pl.show >= 2 && pl.show < 3) drawRules(g, pl, since(pl, 2));
+  if (pl.show !== 2) { const gr = g.createLinearGradient(0, 880, 0, 1080); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.85)'); g.fillStyle = gr; g.fillRect(0, 880, 1920, 200); }
+  if (pl.show === 1) text(g, '一九七〇　康威的生命遊戲', 960, 1000, { size: 48, align: 'center', alpha: appear(pl, 1, 0.6) });
+  if (pl.show === 3) text(g, '沒有人叫它走路', 960, 1000, { size: 52, align: 'center', color: YELLOW, alpha: appear(pl, 3, 0.6) });
+  if (pl.show === 4) text(g, '它甚至會「發射」', 960, 1000, { size: 52, align: 'center', color: YELLOW, alpha: appear(pl, 4, 0.6) });
+  if (pl.show >= 5) { const a = appear(pl, 5, 0.8); g.fillStyle = `rgba(0,0,0,${0.35 * a})`; g.fillRect(0, 900, 1920, 180);
+    text(g, '幾條簡單的規則 → 長出複雜的世界', 960, 1000, { size: 52, align: 'center', color: YELLOW, alpha: a }); }
+}
+
+// ===== 7. planck：一路放大到普朗克長度 =====
+const OBJS = [
+  { s: 1.7, lab: '人　1 公尺', col: GOLD }, { s: 1e-5, lab: '細胞', col: GREEN }, { s: 1e-9, lab: 'DNA', col: VIOLET },
+  { s: 1e-10, lab: '原子', col: BLUE }, { s: 1e-14, lab: '原子核', col: ORANGE }, { s: 1.7e-15, lab: '質子', col: RED },
+];
+function drawPlanck(g, pl) {
+  bg(g, '#05070f', '#010205');
+  const t = pl.time;
+  const e = pl.show >= 1 ? -35.2 * smooth(clamp(since(pl, 1) / pl.def.zoom)) : 0;   // 畫面寬度 = 10^e 公尺
+  const view = Math.pow(10, e);
+  for (const o of OBJS) {
+    const R = (o.s / view) * 500;
+    if (R < 3 || R > 6000) continue;
+    const a = clamp(Math.log10(R / 3) / 1) * clamp(Math.log10(6000 / R) / 0.8);
+    glow(g, 960, 540, R * 1.3, o.col, 0.18 * a);
+    g.save(); g.globalAlpha = a; g.strokeStyle = o.col; g.lineWidth = 4; g.beginPath(); g.arc(960, 540, R, 0, 7); g.stroke();
+    if (o.lab === '原子') for (let k = 0; k < 3; k++) { g.save(); g.translate(960, 540); g.rotate(k * 1.05 + t * 0.3); g.beginPath(); g.ellipse(0, 0, R, R * 0.35, 0, 0, 7); g.stroke(); g.restore(); }
+    g.restore();
+    if (R > 60 && R < 700) text(g, o.lab, 960, 540 - R - 22, { size: 40, align: 'center', color: o.col, alpha: a });
+  }
+  if (pl.show >= 1 && -e < 34.8) for (let i = 0; i < 140; i++) {   // 放大中：粒子往外飛
+    const ang = hash(i * 5) * 6.283, ph = (since(pl, 1) * 0.9 + hash(i * 9)) % 1, rr = 40 * Math.pow(30, ph);
+    star(g, 960 + Math.cos(ang) * rr, 540 + Math.sin(ang) * rr, 1 + ph * 2, '#9fb6ea', 0.6 * Math.sin(Math.PI * ph));
+  }
+  // 量子泡沫閃爍＋最後的格子
+  const deep = clamp((-e - 25) / 8);
+  for (let i = 0; i < 260 * deep; i++) { const x = hash(i + Math.floor(t * 6) * 1000) * 1920, y = hash(i * 3 + Math.floor(t * 6) * 77) * 1080; star(g, x, y, 1.6, '#9fb6ea', 0.5 * deep); }
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 1.2), c = 90;
+    g.save(); g.globalAlpha = a * (0.5 + 0.2 * Math.sin(t * 2)); g.strokeStyle = TEAL; g.lineWidth = 2; g.beginPath();
+    for (let x = 960 % c; x < 1920; x += c) { g.moveTo(x, 0); g.lineTo(x, 1080); } for (let y = 540 % c; y < 1080; y += c) { g.moveTo(0, y); g.lineTo(1920, y); } g.stroke(); g.restore();
+    text(g, '空間像素？', 960, 520, { size: 90, align: 'center', color: TEAL, alpha: a });
+    text(g, '（只是比喻，物理學並沒有證明）', 960, 610, { size: 40, align: 'center', color: MUTE, alpha: a });
+  }
+  text(g, `畫面寬度　10${sup(Math.round(e))} 公尺`, 60, 90, { size: 44, color: '#fff', font: FONT });
+  if (pl.show >= 1 && -e > 34.5) text(g, '普朗克長度 ≈ 1.6 × 10⁻³⁵ 公尺', 960, 1000, { size: 46, align: 'center', color: YELLOW, alpha: clamp((-e - 34.5) * 2) });
+}
+
+// ===== 8. slit：雙縫——一顆一顆疊出條紋；遊戲「只畫看得到的」=====
+let HITS = null;
+function slitSample(i) {                                     // 依干涉強度做拒絕取樣
+  for (let k = 0; k < 40; k++) {
+    const y = (hash(i * 53 + k * 7) - 0.5) * 2;               // -1..1
+    const I = Math.pow(Math.cos(y * 9.5), 2) * Math.exp(-y * y * 2.2);
+    if (hash(i * 91 + k * 13) < I) return y;
+  }
+  return 0;
+}
+function drawSlit(g, pl) {
+  bg(g, '#070a14', '#020308');
+  const t = pl.time;
+  const gA = pl.show >= 3 ? smooth(appear(pl, 3, 1.0)) : 0;
+  if (gA < 1) {
+    g.save(); g.globalAlpha = 1 - gA;
+    const sx = 1500, sy = 540, H = 760;
+    g.fillStyle = '#1c2640'; g.fillRect(820, 120, 24, 330); g.fillRect(820, 480, 24, 120); g.fillRect(820, 630, 24, 330);
+    star(g, 200, 540, 16, YELLOW, 0.9); glow(g, 200, 540, 90, 'rgba(255,204,77,0.6)', 0.7);
+    text(g, '電子槍', 200, 640, { size: 32, align: 'center', color: MUTE, weight: 600 });
+    g.fillStyle = '#0e1426'; g.fillRect(sx, sy - H / 2, 30, H);
+    if (pl.show >= 1) {                                       // 機率波（測量前）
+      for (let r = (t * 160) % 60; r < 700; r += 60) for (const yy of [465, 615]) { g.strokeStyle = `rgba(111,168,255,${0.25 * (1 - r / 700)})`; g.lineWidth = 2; g.beginPath(); g.arc(844, yy, r, -1.2, 1.2); g.stroke(); }
+      const n = Math.floor(Math.pow(since(pl, 1), 1.6) * 30);
+      for (let i = 0; i < Math.min(n, 4000); i++) {
+        const y = sy + slitSample(i) * H / 2, x = sx + 4 + hash(i * 17) * 22;
+        star(g, x, y, 2, i > n - 6 ? '#fff' : TEAL, i > n - 6 ? 1 : 0.75);
+      }
+      const fly = (t * 2.2) % 1;                              // 一顆正在飛的電子
+      star(g, lerp(200, sx, fly), sy + Math.sin(fly * 20) * 30 * fly, 6, '#fff', 0.9);
+      text(g, `已打出 ${Math.min(n, 4000)} 顆`, sx + 15, 110, { size: 32, align: 'center', color: TEAL, font: 'Menlo, monospace' });
+    }
+    if (pl.show >= 2) text(g, '一顆一顆打，卻疊出一條一條的條紋', 960, 1030, { size: 46, align: 'center', alpha: appear(pl, 2, 0.6) });
+    g.restore();
+  }
+  if (gA > 0) {                                               // 遊戲比喻：俯視地圖，只畫視野錐裡的格子
+    g.save(); g.globalAlpha = gA;
+    const C = 60, px = 960 + Math.sin(t * 0.4) * 200, py = 560 + Math.cos(t * 0.3) * 120, dir = t * 0.5;
+    for (let j = 0; j < 18; j++) for (let i = 0; i < 32; i++) {
+      const cx = i * C + C / 2, cy = j * C + C / 2, dx = cx - px, dy = cy - py, d = Math.hypot(dx, dy);
+      let da = Math.atan2(dy, dx) - dir; da = Math.atan2(Math.sin(da), Math.cos(da));
+      const inView = Math.abs(da) < 0.55 && d < 620;
+      if (inView) { const h = hash(i * 31 + j * 17); g.fillStyle = h < 0.15 ? '#2e7d4f' : h < 0.22 ? '#a8743f' : h < 0.27 ? '#3a6fb0' : '#1f3b2c'; g.fillRect(i * C + 2, j * C + 2, C - 4, C - 4);
+        if (h < 0.15) { g.fillStyle = '#58e0a0'; g.beginPath(); g.arc(cx, cy, 16, 0, 7); g.fill(); } }
+      else { g.strokeStyle = 'rgba(120,140,180,0.13)'; g.lineWidth = 1; g.strokeRect(i * C + 2, j * C + 2, C - 4, C - 4); }
+    }
+    g.fillStyle = 'rgba(255,204,77,0.12)'; g.beginPath(); g.moveTo(px, py); g.arc(px, py, 620, dir - 0.55, dir + 0.55); g.closePath(); g.fill();
+    star(g, px, py, 14, YELLOW, 1);
+    text(g, '遊戲只畫出「看得到」的地方', 960, 1000, { size: 50, align: 'center', alpha: gA });
+    g.restore();
+    if (pl.show >= 4) {
+      const a = appear(pl, 4, 0.4), s = lerp(1.6, 1, smooth(a));
+      g.save(); g.translate(960, 470); g.rotate(-0.08); g.scale(s, s); g.globalAlpha = a;
+      roundRect(g, -380, -80, 760, 160, 20); g.lineWidth = 10; g.strokeStyle = RED; g.stroke(); g.fillStyle = 'rgba(30,5,10,0.75)'; g.fill(); g.restore();
+      g.save(); g.translate(960, 470); g.rotate(-0.08); g.scale(s, s);
+      text(g, '很像 ≠ 證據', 0, 30, { size: 92, align: 'center', color: RED, alpha: a }); g.restore();
+    }
+  }
+}
+
+// ===== 9. cosmic：方格的痕跡——宇宙射線方向 =====
+function mollweide(lon, lat, cx, cy, R) {                    // 近似：等面積橢圓投影
+  let th = lat; for (let k = 0; k < 6; k++) th -= (2 * th + Math.sin(2 * th) - Math.PI * Math.sin(lat)) / (2 + 2 * Math.cos(2 * th) + 1e-9);
+  return [cx + R * 2 * Math.SQRT2 / Math.PI * lon * Math.cos(th), cy - R * Math.SQRT2 * Math.sin(th)];
+}
+const AXES = [[0, 0], [Math.PI / 2, 0], [Math.PI, 0], [-Math.PI / 2, 0], [0, Math.PI / 2], [0, -Math.PI / 2]];
+function skyHit(i, cubic) {
+  if (!cubic || hash(i * 13) < 0.35) return [(hash(i * 3) * 2 - 1) * Math.PI, Math.asin(hash(i * 5) * 2 - 1)];
+  const [l0, b0] = AXES[Math.floor(hash(i * 7) * 6)];
+  const r = 0.22 * Math.sqrt(-2 * Math.log(hash(i * 11) + 1e-6)), a = hash(i * 17) * 6.283;
+  let lon = l0 + r * Math.cos(a) / Math.max(0.3, Math.cos(b0)), lat = clamp(b0 + r * Math.sin(a), -1.55, 1.55);
+  if (lon > Math.PI) lon -= 2 * Math.PI; if (lon < -Math.PI) lon += 2 * Math.PI;
+  return [lon, lat];
+}
+function drawCosmic(g, pl) {
+  bg(g, '#070a16', '#020309');
+  const t = pl.time;
+  const a1 = pl.show >= 1 && pl.show < 3 ? 1 : 0;
+  if (pl.show < 3) {                                          // 方格：沿格線走 vs 斜著走
+    const c = 70; g.strokeStyle = 'rgba(111,168,255,0.22)'; g.lineWidth = 2; g.beginPath();
+    for (let x = 0; x <= 1920; x += c) { g.moveTo(x, 0); g.lineTo(x, 1080); } for (let y = 0; y <= 1080; y += c) { g.moveTo(0, y); g.lineTo(1920, y); } g.stroke();
+    if (pl.show >= 1) {
+      const u = (since(pl, 1) * 0.12) % 1;
+      const ax = 140 + u * 1640; star(g, ax, 280, 12, TEAL, 1); glow(g, ax, 280, 60, 'rgba(63,224,208,0.6)', 0.8);
+      text(g, '沿著格線走：順', 140, 240, { size: 36, color: TEAL });
+      const k = Math.floor(u * 40), fr = u * 40 - k;          // 斜走：只能一格一格踩樓梯
+      const dx = 140 + (k + (fr > 0.5 ? 1 : fr * 2)) * 32, dy = 420 + (k + (fr > 0.5 ? (fr - 0.5) * 2 : 0)) * 14;
+      star(g, dx, dy, 12, ORANGE, 1); glow(g, dx, dy, 60, 'rgba(255,154,90,0.6)', 0.8);
+      g.strokeStyle = 'rgba(255,154,90,0.5)'; g.lineWidth = 3; g.beginPath(); g.moveTo(140, 420);
+      for (let j = 0; j <= k; j++) { g.lineTo(140 + (j + 1) * 32, 420 + j * 14); g.lineTo(140 + (j + 1) * 32, 420 + (j + 1) * 14); } g.stroke();
+      text(g, '斜著走：一格一格踩樓梯', 140, 1010, { size: 36, color: ORANGE });
+    }
+    if (pl.show >= 2) {                                       // 地球＋宇宙射線從四面八方打進來
+      const a = appear(pl, 2, 0.6);
+      g.fillStyle = `rgba(2,3,9,${0.75 * a})`; g.fillRect(0, 0, 1920, 1080);
+      for (let i = 0; i < 60; i++) {
+        const ang = hash(i) * 6.283, ph = (t * 0.6 + hash(i * 3)) % 1, r0 = 900 * (1 - ph);
+        const x = 960 + Math.cos(ang) * r0, y = 540 + Math.sin(ang) * r0;
+        g.strokeStyle = `rgba(255,204,77,${0.7 * a * ph})`; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(960 + Math.cos(ang) * (r0 + 120), 540 + Math.sin(ang) * (r0 + 120)); g.stroke();
+      }
+      glow(g, 960, 540, 200, 'rgba(77,166,255,0.6)', a); g.save(); g.globalAlpha = a; g.fillStyle = EARTH; g.beginPath(); g.arc(960, 540, 110, 0, 7); g.fill(); g.restore();
+      text(g, '能量最高的粒子：宇宙射線', 960, 1000, { size: 50, align: 'center', alpha: a });
+    }
+    return;
+  }
+  // 兩張天空圖並排
+  const a3 = appear(pl, 3, 0.8), n = Math.min(2500, Math.floor(Math.pow(since(pl, 3), 1.5) * 60));
+  for (const [cx, cubic, lab, col] of [[500, true, '方格宇宙', ORANGE], [1420, false, '沒有方格', TEAL]]) {
+    g.save(); g.globalAlpha = a3; g.beginPath(); g.ellipse(cx, 500, 420, 210, 0, 0, 7); g.fillStyle = '#0d1428'; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; g.stroke(); g.restore();
+    for (let i = 0; i < n; i++) { const [lo, la] = skyHit(i + (cubic ? 0 : 50000), cubic); const [x, y] = mollweide(lo, la, cx, 500, 148.5); star(g, x, y, 2, col, 0.7 * a3); }
+    text(g, lab, cx, 790, { size: 46, align: 'center', color: col, alpha: a3 });
+  }
+  if (pl.show >= 4) {
+    const a = appear(pl, 4, 0.6);
+    g.save(); g.globalAlpha = a; g.strokeStyle = GREEN; g.lineWidth = 6; roundRect(g, 990, 270, 860, 590, 30); g.stroke(); g.restore();
+    text(g, '觀測到的：沒有看到方格的排列', 1420, 930, { size: 44, align: 'center', color: GREEN, alpha: a });
+  }
+  if (pl.show >= 5) {
+    const a = appear(pl, 5, 0.6);
+    g.fillStyle = `rgba(2,3,9,${0.85 * a})`; g.fillRect(0, 0, 1920, 1080);
+    const X = ex => 200 + (ex + 30) / 18 * 1520;              // 10^-30 ~ 10^-12 公尺的對數尺
+    g.save(); g.globalAlpha = a; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(-30), 560); g.lineTo(X(-12), 560); g.stroke();
+    for (let ex = -30; ex <= -12; ex += 3) { g.beginPath(); g.moveTo(X(ex), 545); g.lineTo(X(ex), 575); g.stroke(); text(g, `10${sup(ex)}`, X(ex), 620, { size: 30, align: 'center', color: MUTE, weight: 600 }); }
+    g.restore();
+    star(g, X(-15), 560, 18, RED, a); text(g, '質子', X(-15), 500, { size: 44, align: 'center', color: RED, alpha: a });
+    const sw = clamp((since(pl, 5) - 0.6) / 1.2);
+    const gx = lerp(X(-15), X(-27), smooth(sw));
+    star(g, gx, 560, 10, TEAL, a); text(g, '方格（如果有）', gx, 500, { size: 40, align: 'center', color: TEAL, alpha: a });
+    if (sw >= 1) { g.save(); g.globalAlpha = a; g.strokeStyle = YELLOW; g.lineWidth = 4; g.beginPath(); g.moveTo(X(-27), 690); g.lineTo(X(-15), 690); g.stroke(); g.restore();
+      text(g, '小上一兆倍', (X(-27) + X(-15)) / 2, 760, { size: 56, align: 'center', color: YELLOW, alpha: a }); }
+  }
+}
+
+// ===== 10. qubits：每多一個就翻倍 → 266 個超過宇宙原子數 =====
+function drawQubits(g, pl) {
+  bg(g, '#080b18', '#020309');
+  const t = pl.time;
+  if (pl.show < 2) {                                          // 1~9 個位元：方塊數一直翻倍
+    const n = pl.show >= 1 ? Math.min(9, 1 + Math.floor(since(pl, 1) / 0.9)) : 1, cnt = Math.pow(2, n);
+    const cols = Math.ceil(Math.sqrt(cnt * 16 / 9)), sz = Math.min(110, 1500 / cols), rows = Math.ceil(cnt / cols);
+    const ox = 960 - cols * sz / 2, oy = 560 - rows * sz / 2;
+    for (let i = 0; i < cnt; i++) { const x = ox + (i % cols) * sz, y = oy + Math.floor(i / cols) * sz, nw = i >= cnt / 2;
+      g.fillStyle = nw ? TEAL : '#2c5f8a'; g.globalAlpha = 0.85 + 0.15 * Math.sin(t * 3 + i); g.fillRect(x + 2, y + 2, sz - 4, sz - 4); g.globalAlpha = 1; }
+    text(g, `${n} 個量子位元 → 要記 ${cnt.toLocaleString('en-US')} 個數字`, 960, 140, { size: 54, align: 'center', color: '#fff' });
+    return;
+  }
+  const a = appear(pl, 2, 0.6);
+  const X = n => 200 + n / 300 * 1500, Y = v => 880 - v / 100 * 700;
+  g.save(); g.globalAlpha = a; g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(300), Y(0)); g.moveTo(X(0), Y(0)); g.lineTo(X(0), Y(100)); g.stroke();
+  g.setLineDash([16, 10]); g.strokeStyle = RED; g.lineWidth = 4; g.beginPath(); g.moveTo(X(0), Y(80)); g.lineTo(X(300), Y(80)); g.stroke(); g.setLineDash([]);
+  g.restore();
+  text(g, `可觀測宇宙的原子總數 ≈ 10${sup(80)}`, X(0) + 20, Y(80) - 20, { size: 36, color: RED, alpha: a });
+  const n = Math.min(266, Math.floor(lerp(0, 266, smooth(clamp(since(pl, 2) / 6)))));
+  g.strokeStyle = TEAL; g.lineWidth = 6; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(n), Y(n * Math.LOG10E * Math.LN2)); g.stroke();
+  const vy = Y(n * 0.30103);
+  glow(g, X(n), vy, 50, 'rgba(63,224,208,0.8)', a); star(g, X(n), vy, 9, '#fff', a);
+  text(g, `${n} 個 → 10${sup(Math.floor(n * 0.30103))} 個數字`, n > 150 ? X(n) - 24 : X(n) + 24, vy + (n > 150 ? 60 : 12), { size: 40, color: TEAL, alpha: a, align: n > 150 ? 'right' : 'left' });
+  text(g, '量子位元數 →', X(300), Y(0) + 60, { size: 30, align: 'right', color: MUTE, alpha: a, weight: 600 });
+  if (n >= 266) { glow(g, X(266), Y(80), 200 * (1 + 0.2 * Math.sin(t * 6)), 'rgba(255,90,110,0.7)', 0.7 * a);
+    text(g, '才 266 個粒子，就超過了', 960, 180, { size: 62, align: 'center', color: YELLOW, alpha: clamp((since(pl, 2) - 6) / 0.6) }); }
+  if (pl.show >= 3) {                                         // 媒體標題 → 被蓋「誇大」
+    const a3 = appear(pl, 3, 0.5);
+    g.fillStyle = `rgba(0,0,0,${0.7 * a3})`; g.fillRect(0, 0, 1920, 1080);
+    g.save(); g.globalAlpha = a3; roundRect(g, 260, 330, 1400, 260, 16); g.fillStyle = '#f2efe6'; g.fill(); g.restore();
+    text(g, '物理學家證明：', 960, 430, { size: 54, align: 'center', color: '#222', shadow: false, alpha: a3 });
+    text(g, '我們不可能活在模擬裡！', 960, 530, { size: 76, align: 'center', color: '#111', shadow: false, alpha: a3 });
+    if (pl.show >= 4) { const a4 = appear(pl, 4, 0.35), s = lerp(2, 1, smooth(a4));
+      g.save(); g.translate(1450, 620); g.rotate(-0.25); g.scale(s, s); g.globalAlpha = a4; g.lineWidth = 12; g.strokeStyle = RED; roundRect(g, -170, -75, 340, 150, 18); g.stroke(); g.restore();
+      g.save(); g.translate(1450, 620); g.rotate(-0.25); g.scale(s, s); text(g, '誇大', 0, 35, { size: 100, align: 'center', color: RED, alpha: a4, shadow: false }); g.restore(); }
+    if (pl.show >= 5) text(g, '「它本來就推不翻」', 960, 860, { size: 60, align: 'center', color: YELLOW, alpha: appear(pl, 5, 0.6) });
+  }
+}
+
+// ===== 11. scale：貝氏天平 =====
+let BEAM = null;
+function drawScale(g, pl) {
+  bg(g, '#0a0e1d', '#03040a');
+  const t = pl.time;
+  const target = pl.show >= 3 ? -0.3 : pl.show >= 2 ? 0.09 : 0;   // 正值＝左（真實）下沉
+  const key = pl.show >= 3 ? 3 : pl.show >= 2 ? 2 : 1, s = since(pl, key);
+  const prev = key === 3 ? 0.09 : key === 2 ? 0 : 0.25;
+  const ang = target + (prev - target) * Math.exp(-s * 1.6) * Math.cos(s * 5);
+  const cx = 960, cy = 380, L = 560;
+  g.fillStyle = '#3a4566'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx - 70, 900); g.lineTo(cx + 70, 900); g.closePath(); g.fill();
+  const lx = cx - Math.cos(ang) * L, ly = cy + Math.sin(ang) * L, rx = cx + Math.cos(ang) * L, ry = cy - Math.sin(ang) * L;
+  g.strokeStyle = '#c9d3ea'; g.lineWidth = 14; g.beginPath(); g.moveTo(lx, ly); g.lineTo(rx, ry); g.stroke();
+  star(g, cx, cy, 16, GOLD, 1);
+  const pan = (x, y, col, lab, n) => {
+    g.strokeStyle = 'rgba(200,210,235,0.6)'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 130, y + 220); g.moveTo(x, y); g.lineTo(x + 130, y + 220); g.stroke();
+    g.fillStyle = '#26314d'; g.beginPath(); g.ellipse(x, y + 230, 170, 34, 0, 0, 7); g.fill();
+    for (let i = 0; i < n; i++) { const px = x + ((i % 7) - 3) * 38 + (Math.floor(i / 7) % 2) * 19, py = y + 205 - Math.floor(i / 7) * 32; glow(g, px, py, 26, col === GOLD ? 'rgba(240,194,122,0.6)' : 'rgba(63,224,208,0.6)', 0.6); star(g, px, py, 11, col, 1); }
+    text(g, lab, x, y + 330, { size: 50, align: 'center', color: col });
+  };
+  const nSim = pl.show >= 3 ? 7 + Math.min(21, Math.floor(since(pl, 3) * 9)) : 6;
+  pan(lx, ly, GOLD, '真實', 7);
+  pan(rx, ry, TEAL, '模擬', nSim);
+  const msg = pl.show >= 3 ? ['人類自己做出有意識的模擬 → 幾乎確定是模擬', YELLOW, 3] : pl.show >= 2 ? ['真實的機率：略高於一半', GOLD, 2] : pl.show >= 1 ? ['一開始：兩邊各一半', '#fff', 1] : null;
+  if (msg) text(g, msg[0], 960, 1010, { size: 52, align: 'center', color: msg[1], alpha: appear(pl, msg[2], 0.6) });
+}
+
+// ===== 12. outro：螢幕外，還有螢幕 =====
+function drawOutro(g, pl) {
+  const t = pl.time;
+  const r = 0.38, z = (t * 0.16) % 1;                          // 無限拉遠（Droste）
+  lifeAdvance(pl, 'soup', 0);
+  const frame = (lvl) => {
+    const s = Math.pow(r, lvl - z);                            // 這一層螢幕的縮放
+    const w = 1920 * s * 0.92, h = 1080 * s * 0.92, x = 960 - w / 2, y = 540 - h / 2 - 20 * s;
+    return { w, h, x, y, s };
+  };
+  bg(g, '#05060c', '#020205');
+  for (let lvl = 0; lvl <= 7; lvl++) {
+    const f = frame(lvl);
+    if (f.w < 6) break;
+    if (f.w > 6000) continue;
+    g.save();
+    roundRect(g, f.x - 14 * f.s, f.y - 14 * f.s, f.w + 28 * f.s, f.h + 28 * f.s, 18 * f.s); g.fillStyle = '#1a1f2e'; g.fill();
+    g.fillStyle = '#2a3148'; g.fillRect(960 - 60 * f.s, f.y + f.h + 14 * f.s, 120 * f.s, 70 * f.s);
+    g.beginPath(); g.rect(f.x, f.y, f.w, f.h); g.clip();
+    g.fillStyle = '#03050b'; g.fillRect(f.x, f.y, f.w, f.h);
+    g.translate(f.x, f.y); g.scale(f.w / 1920, f.h / 1080);
+    if (lvl % 2 === 1) lifeRender(g, LIFE, 0.9); else nightSky(g, t + lvl, 0.9);
+    g.restore();
+  }
+  if (pl.show >= 1) text(g, '在某個地方，', 960, 900, { size: 54, align: 'center', alpha: appear(pl, 1, 0.8) });
+  if (pl.show >= 2) text(g, '是不是也有人，正看著我們呢？', 960, 990, { size: 60, align: 'center', color: YELLOW, alpha: appear(pl, 2, 0.8) });
+  const fo = clamp((pl.time - (pl.end - 2.5)) / 2.5);
+  if (fo > 0) { g.fillStyle = `rgba(0,0,0,${fo})`; g.fillRect(0, 0, 1920, 1080); }
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = {
+  hook:   [{ t: 0.3, show: 1 }, { t: 12, show: 2 }, { t: 17, show: 3 }, { t: 22, do: 'end' }],
+  dream:  [{ t: 0.3, show: 1 }, { t: 6, show: 2 }, { t: 12, show: 3 }, { t: 18, do: 'end' }],
+  pong:   [{ t: 0.3, show: 1 }, { t: 4, show: 2 }, { t: 12, show: 3 }, { t: 18, show: 4 }, { t: 25, show: 5 }, { t: 30, do: 'end' }],
+  doors:  [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 4.5, show: 3 }, { t: 7, show: 4 }, { t: 10, show: 5 }, { t: 18, show: 6 }, { t: 21, show: 7 }, { t: 26, do: 'end' }],
+  tree:   [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 6, show: 3 }, { t: 14, show: 4 }, { t: 20, do: 'end' }],
+  life:   [{ t: 0.3, show: 1 }, { t: 6, show: 2 }, { t: 16, show: 3 }, { t: 24, show: 4 }, { t: 34, show: 5 }, { t: 38, do: 'end' }],
+  planck: [{ t: 0.3, show: 1 }, { t: 16, show: 2 }, { t: 22, do: 'end' }],
+  slit:   [{ t: 0.3, show: 1 }, { t: 6, show: 2 }, { t: 12, show: 3 }, { t: 18, show: 4 }, { t: 22, do: 'end' }],
+  cosmic: [{ t: 0.3, show: 1 }, { t: 8, show: 2 }, { t: 13, show: 3 }, { t: 22, show: 4 }, { t: 26, show: 5 }, { t: 32, do: 'end' }],
+  qubits: [{ t: 0.3, show: 1 }, { t: 9, show: 2 }, { t: 18, show: 3 }, { t: 21, show: 4 }, { t: 24, show: 5 }, { t: 28, do: 'end' }],
+  scale:  [{ t: 0.3, show: 1 }, { t: 4, show: 2 }, { t: 10, show: 3 }, { t: 16, do: 'end' }],
+  outro:  [{ t: 1, show: 1 }, { t: 4, show: 2 }, { t: 12, do: 'end' }],
+};
+const resetState = () => { LIFE = null; };
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["hook","像素星空"],["dream","莊周與笛卡兒"],["pong","從兩條線一個點開始"],["doors","三扇門與算力"],["tree","數人頭"],["life","生命遊戲"],["planck","普朗克長度"],["slit","雙縫"],["cosmic","宇宙射線的方向"],["qubits","量子模擬的指數爆炸"],["scale","貝氏天平"],["outro","螢幕外的螢幕"]],
+  make: k => (resetState(), new Player(k, {}, DEMO[k])),
+  draw,
+});
+</script>
+</body>
+</html>

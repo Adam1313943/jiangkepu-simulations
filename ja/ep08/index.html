@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base href="../../ep08/">
+<script src="../shared/i18n/ja/ep08.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ピラミッドの本当の謎は、建て方ではなく「正確すぎる」こと？｜講科普 インタラクティブ・シミュレーション</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep08/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep08/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep08/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep08/">
+<meta name="description" content="光速、円周率、オリオン座。ネットで話題の「偶然」を一つずつ解き明かすと、最後に本当に不思議な正確さが残ります。">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../ja/">← 一覧</a><span class="title">第 8 回｜ピラミッドの本当の謎は、建て方ではなく「正確すぎる」こと？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep08">ソースコード</a><a class="yt" href="https://www.youtube.com/watch?v=UzhdyTiXw9s">▶ 動画（中国語）</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep08/">繁體中文</option><option value="../zh-cn/ep08/">简体中文</option><option value="../en/ep08/">English</option><option value="../ja/ep08/" selected>日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>ピラミッドの本当の謎は、建て方ではなく「正確すぎる」こと？</h1><p>光速、円周率、オリオン座。ネットで話題の「偶然」を一つずつ解き明かすと、最後に本当に不思議な正確さが残ります。</p><p>理解を助けるための簡略化したシミュレーションです。大きさ・色・速さは実際の比率ではありません。スペースキーで一時停止、左右キーで場面を切り替えます。</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+
+// ===== 外觀（與第 6、7 集一致）=====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const YELLOW = '#ffcc4d', TEAL = '#3fe0d0', BLUE = '#6fa8ff', ORANGE = '#ff9a5a', GREEN = '#58e0a0', RED = '#ff5a6e', MUTE = '#7d8aa6';
+const SAND = '#d8b877', STONE = '#8e9bb3';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// ===== 情境 =====
+const SCENES = {
+  teaser:     () => ({ kind: 'teaser' }),
+  hook:       () => ({ kind: 'hook' }),
+  stack:      () => ({ kind: 'stack' }),
+  bustLight:  () => ({ kind: 'bustLight' }),
+  bustMore:   () => ({ kind: 'bustMore' }),
+  precision:  () => ({ kind: 'precision' }),
+  friction:   () => ({ kind: 'friction' }),
+  blocks:     () => ({ kind: 'blocks' }),
+  skyfind:    () => ({ kind: 'sky', mode: 'find' }),
+  skyalign:   () => ({ kind: 'sky', mode: 'align' }),
+  skydrift:   () => ({ kind: 'sky', mode: 'drift' }),
+  muon:       () => ({ kind: 'muon' }),
+  conclusion: () => ({ kind: 'conclusion' }),
+};
+
+// ===== 播放（與第 3~7 集相同）=====
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = this.def.start ?? 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.caption = null; this.captionT = 0;
+  }
+  curSpeed(t) { const s = this.speed; return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to; }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      if ('caption' in e) { this.caption = e.caption; this.captionT = e.t; }
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }
+    }
+  }
+  step(t, dt) { this.time = t; this.fire(t); this.simT += this.curSpeed(t) * dt; }
+}
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+const since = (pl, i) => pl.show >= i ? pl.time - (pl.showT[i] ?? 0) : 0;
+
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true, font = FONT } = {}) {
+  if (alpha <= 0) return;
+  g.save(); g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${font}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+function bg(g, top = '#0b1222', bottom = '#05070d') {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, top); grd.addColorStop(1, bottom);
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+}
+const hash = i => { let t = Math.imul(i + 0x9E3779B9, 0x85EBCA6B); t ^= t >>> 13; t = Math.imul(t, 0xC2B2AE35); t ^= t >>> 16; return (t >>> 0) / 4294967296; };
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function arrow(g, x0, y0, x1, y1, col, w = 5, dash = false) {
+  g.save(); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = w; if (dash) g.setLineDash([14, 10]);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]);
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - 22 * Math.cos(a - 0.4), y1 - 22 * Math.sin(a - 0.4)); g.lineTo(x1 - 22 * Math.cos(a + 0.4), y1 - 22 * Math.sin(a + 0.4)); g.closePath(); g.fill();
+  g.restore();
+}
+function star(g, x, y, r, col = '#fff', alpha = 1) {
+  g.save(); g.globalAlpha *= alpha;
+  g.fillStyle = col; g.globalAlpha *= 0.3; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
+  g.globalAlpha = alpha; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.restore();
+}
+const STARS = M.starField(140, 808);
+function nightSky(g, pl, bright = 1) {
+  bg(g, '#070c1c', '#02030a');
+  for (const s of STARS) { const tw = 0.6 + 0.4 * Math.sin(pl.time * 1.5 + s.tw); star(g, s.x * 1920, s.y * 760, 1 + s.m * 1.6, '#cfe0ff', 0.5 * s.m * tw * bright); }
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'teaser') drawTeaser(g, pl);
+  else if (d.kind === 'hook') drawHook(g, pl);
+  else if (d.kind === 'stack') drawStack(g, pl);
+  else if (d.kind === 'bustLight') drawBustLight(g, pl);
+  else if (d.kind === 'bustMore') drawBustMore(g, pl);
+  else if (d.kind === 'precision') drawPrecision(g, pl);
+  else if (d.kind === 'friction') drawFriction(g, pl);
+  else if (d.kind === 'blocks') drawBlocks(g, pl);
+  else if (d.kind === 'sky') drawSky(g, pl);
+  else if (d.kind === 'muon') drawMuon(g, pl);
+  else if (d.kind === 'conclusion') drawConclusion(g, pl);
+  if (pl.caption) text(g, pl.caption, 960, 1015, { size: 46, align: 'center', color: YELLOW, alpha: clamp((pl.time - pl.captionT) / 0.4) });
+  if (['hook', 'stack', 'bustLight', 'bustMore', 'precision', 'friction', 'blocks', 'sky', 'muon'].includes(d.kind)) {
+    g.save(); g.font = `600 26px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillText('示意模型・非真實比例', 1900, 40); g.restore();
+  }
+}
+
+// 共用：側面金字塔輪廓
+function drawPyramidTriangle(g, cx, baseY, halfW, h, { stroke = STONE, fill = null, lw = 5 } = {}) {
+  g.beginPath(); g.moveTo(cx, baseY - h); g.lineTo(cx + halfW, baseY); g.lineTo(cx - halfW, baseY); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  g.strokeStyle = stroke; g.lineWidth = lw; g.stroke();
+}
+
+// ===================================================================
+// 0 預告：撕掉神秘標籤 → 真正驚人的是「準」
+// ===================================================================
+function drawTeaser(g, pl) {
+  nightSky(g, pl, 0.7);
+  // 沙地地平線
+  g.fillStyle = '#17202f'; g.fillRect(0, 920, 1920, 160);
+  const s1 = since(pl, 1), s2 = since(pl, 2);
+  // 金字塔剪影
+  drawPyramidTriangle(g, 960, 920, 360, 420, { stroke: 'rgba(150,170,210,0.5)', fill: 'rgba(20,28,44,0.95)', lw: 4 });
+  if (pl.show < 2) {
+    text(g, '金字塔，被貼過各種神秘標籤', 960, 150, { size: 54, align: 'center', weight: 900, color: '#eaf1ff', alpha: appear(pl, 1, 0.6) });
+    // 漂浮的迷思標籤（show2 時淡出）
+    const tags = [['外星人蓋的？', 430, 360, RED], ['失落的超級文明', 1480, 320, ORANGE], ['不可能是人類', 430, 650, '#c9a7e3'], ['幽浮降落點', 1470, 640, TEAL]];
+    tags.forEach(([t, x, y, c], i) => {
+      const a = appear(pl, 1, 0.6 + i * 0.15), fade = pl.show >= 2 ? 1 - clamp(s2 / 0.6) : 1;
+      const fl = Math.sin(pl.time * 1.6 + i) * 10;
+      g.save(); g.globalAlpha = a * fade;
+      roundRect(g, x - 150, y - 34 + fl, 300, 64, 32); g.fillStyle = 'rgba(10,16,30,0.8)'; g.fill(); g.strokeStyle = c; g.lineWidth = 2; g.stroke();
+      text(g, t, x, y + 10 + fl, { size: 32, align: 'center', color: c });
+      g.restore();
+    });
+  } else {
+    // show2：標籤散去，浮出一條正北基準線 + 真正的問題
+    text(g, '真正該起雞皮疙瘩的，是它「太準了」', 960, 150, { size: 52, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 2, 0.6) });
+    const a = appear(pl, 2, 1.0);
+    g.save(); g.globalAlpha = a;
+    arrow(g, 960, 920, 960, 470, TEAL, 5, true);
+    text(g, '正北', 960, 440, { size: 34, align: 'center', color: TEAL });
+    g.restore();
+    if (pl.show >= 3) text(g, '四千五百年前，對準正北只差 0.06 度', 960, 1000, { size: 40, align: 'center', weight: 800, color: '#eaf1ff', alpha: appear(pl, 3, 0.5) });
+  }
+}
+
+// ===================================================================
+// 1 有多準（模擬 A）：俯視四邊對正北 + 230m 邊只偏 27cm
+// ===================================================================
+function drawPrecision(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '它，到底有多準？', 960, 96, { size: 56, align: 'center', weight: 900, color: '#eaf1ff' });
+  const cx = 720, cy = 560, half = 300;
+  const s1 = since(pl, 1), s2 = since(pl, 2);
+  // 真北十字基準（虛線）
+  g.save(); g.setLineDash([12, 10]); g.strokeStyle = 'rgba(120,160,255,0.45)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(cx, cy - half - 90); g.lineTo(cx, cy + half + 60); g.stroke();
+  g.beginPath(); g.moveTo(cx - half - 60, cy); g.lineTo(cx + half + 60, cy); g.stroke();
+  g.setLineDash([]); g.restore();
+  text(g, '正北', cx, cy - half - 100, { size: 30, align: 'center', color: BLUE });
+  // 俯視金字塔方底（放大誤差角，實際 0.06°）
+  const a1 = appear(pl, 1, 0.7);
+  const errShow = 4.2 * Math.PI / 180;  // 畫面放大用
+  g.save(); g.globalAlpha = a1; g.translate(cx, cy); g.rotate(errShow);
+  roundRect(g, -half, -half, half * 2, half * 2, 4); g.strokeStyle = YELLOW; g.lineWidth = 5; g.stroke();
+  g.fillStyle = 'rgba(255,204,77,0.06)'; g.fill();
+  g.restore();
+  // 誤差楔形
+  g.save(); g.globalAlpha = a1; g.strokeStyle = RED; g.lineWidth = 3;
+  g.beginPath(); g.arc(cx, cy - half, 60, -Math.PI / 2, -Math.PI / 2 + errShow); g.stroke();
+  text(g, '誤差 0.06°', cx + 150, cy - half - 10, { size: 30, color: RED });
+  text(g, '（此處放大）', cx + 150, cy - half + 26, { size: 22, color: MUTE });
+  g.restore();
+  text(g, '四邊，分別對準東西南北', cx, cy + half + 110, { size: 34, align: 'center', color: '#cfe0ff', alpha: a1 });
+
+  // 右側：把一條邊拉成尺，演末端偏移
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.6); g.save(); g.globalAlpha = a;
+    const x0 = 1180, x1 = 1820, yr = 470;
+    g.strokeStyle = '#cfe0ff'; g.lineWidth = 4; g.beginPath(); g.moveTo(x0, yr); g.lineTo(x1, yr); g.stroke();
+    for (let i = 0; i <= 10; i++) { const x = lerp(x0, x1, i / 10); g.beginPath(); g.moveTo(x, yr - 8); g.lineTo(x, yr + 8); g.stroke(); }
+    text(g, '一條邊長 230 公尺', 1500, yr - 30, { size: 34, align: 'center', weight: 800, color: '#eaf1ff' });
+    // 末端偏移（放大）
+    const off = 70 * smooth(clamp(s2 / 1.2));
+    g.strokeStyle = RED; g.lineWidth = 4; g.beginPath(); g.moveTo(x1, yr); g.lineTo(x1, yr + off); g.stroke();
+    g.beginPath(); g.arc(x1, yr + off, 7, 0, 7); g.fillStyle = RED; g.fill();
+    // 放大鏡
+    g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 3; g.beginPath(); g.arc(x1, yr + off, 60, 0, 7); g.stroke();
+    text(g, '走到底，只偏', 1500, 640, { size: 36, align: 'center', color: MUTE });
+    text(g, '不到 30 公分', 1500, 710, { size: 72, align: 'center', weight: 900, color: YELLOW });
+    g.restore();
+  }
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6);
+    ['底座幾乎完全水平', '四邊長度差只有幾公分', '沒有雷射，沒有 GPS'].forEach((s, i) => {
+      g.save(); g.globalAlpha = a; const y = 840 + i * 62;
+      text(g, '・' + s, 1180, y, { size: 32, color: '#cfe0ff' }); g.restore();
+    });
+  }
+}
+
+// ===================================================================
+// 2 搬石頭（模擬 B）：乾沙 vs 濕沙，摩擦力砍半
+// ===================================================================
+function worker(g, x, y, s, col = '#2b3242') {
+  g.save(); g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 3 * s; g.lineCap = 'round';
+  g.beginPath(); g.arc(x, y - 18 * s, 6 * s, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(x, y - 12 * s); g.lineTo(x, y + 6 * s); g.stroke();
+  g.beginPath(); g.moveTo(x, y - 6 * s); g.lineTo(x + 10 * s, y - 2 * s); g.stroke();   // 手臂拉繩
+  g.beginPath(); g.moveTo(x, y + 6 * s); g.lineTo(x - 6 * s, y + 20 * s); g.moveTo(x, y + 6 * s); g.lineTo(x + 6 * s, y + 20 * s); g.stroke();
+  g.restore();
+}
+function drawFriction(g, pl) {
+  bg(g, '#1a2336', '#0a1120');
+  text(g, '2.5 噸的石塊，怎麼搬得動？', 960, 92, { size: 54, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s1 = since(pl, 1), s2 = since(pl, 2);
+  const groundY = 760;
+  // 沙地
+  g.fillStyle = SAND; g.fillRect(0, groundY, 1920, 320);
+  const wet = pl.show >= 2 ? smooth(clamp((s2 - 0.3) / 1.0)) : 0;
+  if (wet > 0) { g.save(); g.globalAlpha = 0.5 * wet; g.fillStyle = '#9c7f4e'; g.fillRect(0, groundY, 1920, 320); g.restore(); }
+
+  // 石橇 + 石塊
+  const bx = 760, by = groundY - 70;
+  // 前方沙堆（乾沙高、濕沙塌）
+  const pile = lerp(120, 26, wet);
+  g.fillStyle = wet > 0.5 ? '#9c7f4e' : SAND;
+  g.beginPath(); g.moveTo(bx + 150, groundY); g.quadraticCurveTo(bx + 230, groundY - pile, bx + 320, groundY); g.closePath(); g.fill();
+  // 木橇
+  g.fillStyle = '#5a4326'; roundRect(g, bx - 170, by + 58, 360, 22, 6); g.fill();
+  // 石塊
+  g.fillStyle = STONE; g.lineWidth = 4;
+  roundRect(g, bx - 120, by - 60, 260, 120, 8); g.fill(); g.strokeStyle = '#5d6a86'; g.stroke();
+  text(g, '2.5 噸', bx + 10, by + 6, { size: 40, align: 'center', weight: 900, color: '#20283a', shadow: false });
+  // 拉繩工人
+  const nWorkers = pl.show >= 2 ? Math.round(lerp(10, 5, wet)) : 10;
+  for (let i = 0; i < nWorkers; i++) worker(g, bx - 230 - i * 34, groundY - 34, 1.6);
+  // 繩
+  g.strokeStyle = '#caa86a'; g.lineWidth = 4; g.beginPath(); g.moveTo(bx - 170, by + 30); g.lineTo(bx - 230, groundY - 40); g.stroke();
+
+  // 倒水（show2）
+  if (pl.show >= 2 && s2 < 1.4) {
+    g.save(); g.globalAlpha = clamp(1 - (s2 - 1.1) / 0.3);
+    for (let i = 0; i < 10; i++) { const ph = (pl.time * 2 + i * 0.1) % 1; g.fillStyle = TEAL; g.beginPath(); g.arc(bx + 240, groundY - 160 + ph * 150, 5, 0, 7); g.fill(); }
+    text(g, '在沙上灑水', bx + 240, groundY - 190, { size: 30, align: 'center', color: TEAL });
+    g.restore();
+  }
+
+  // 力條
+  const F = pl.show >= 2 ? lerp(1, 0.52, wet) : 1;
+  const barX = 150, barY = 250, barW = 420, barH = 54;
+  text(g, '需要的拉力', barX, barY - 20, { size: 32, weight: 800, color: '#eaf1ff' });
+  g.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(g, barX, barY, barW, barH, 10); g.fill();
+  g.fillStyle = F > 0.7 ? RED : GREEN; roundRect(g, barX, barY, barW * F, barH, 10); g.fill();
+  text(g, pl.show >= 2 ? (wet > 0.5 ? '濕沙：約剩一半' : '加水中…') : '乾沙：很費力', barX + barW + 20, barY + 38, { size: 32, weight: 800, color: F > 0.7 ? RED : GREEN });
+
+  // U 形摩擦曲線（show3）
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6); g.save(); g.globalAlpha = a;
+    const px = 1360, py = 300, pw = 420, ph = 220;
+    g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px, py + ph); g.lineTo(px + pw, py + ph); g.stroke();
+    text(g, '摩擦力', px - 10, py - 10, { size: 24, align: 'right', color: MUTE });
+    text(g, '含水量 →', px + pw, py + ph + 34, { size: 24, align: 'right', color: MUTE });
+    g.strokeStyle = TEAL; g.lineWidth = 4; g.beginPath();
+    for (let i = 0; i <= 40; i++) { const w = i / 40 * 12, fr = M.frictionCurve(w); const X = px + (w / 12) * pw, Y = py + ph - (fr - 0.28) / 0.34 * ph; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }
+    g.stroke();
+    // 標 5% 最低點
+    const wmin = 5, frmin = M.frictionCurve(wmin), Xm = px + (wmin / 12) * pw, Ym = py + ph - (frmin - 0.28) / 0.34 * ph;
+    g.fillStyle = YELLOW; g.beginPath(); g.arc(Xm, Ym, 8, 0, 7); g.fill();
+    text(g, '約 5% 最省力', Xm + 10, Ym + 40, { size: 26, color: YELLOW });
+    g.restore();
+  }
+  text(g, pl.show >= 2 ? '二〇一四年實驗：濕沙把摩擦力降到快剩一半' : '乾沙會在前面越堆越高，非常費力', 960, 1010, { size: 36, align: 'center', weight: 800, color: pl.show >= 2 ? GREEN : YELLOW });
+}
+
+// ===================================================================
+// 3 工程量（模擬 C）：230 萬塊 / 20 年，用算的破除「不可能」
+// ===================================================================
+function drawBlocks(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '230 萬塊，20 年蓋完，不可能？', 960, 92, { size: 54, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s1 = since(pl, 1), s2 = since(pl, 2), s3 = since(pl, 3);
+  // 逐漸填滿的金字塔
+  const cx = 620, baseY = 880, halfW = 360, H = 480;
+  drawPyramidTriangle(g, cx, baseY, halfW, H, { stroke: 'rgba(150,170,210,0.4)', lw: 3 });
+  const fillP = pl.show >= 2 ? smooth(clamp(s2 / 3.2)) : (pl.show >= 1 ? 0.04 : 0);
+  const rows = 20;
+  g.save(); g.beginPath(); g.moveTo(cx, baseY - H); g.lineTo(cx + halfW, baseY); g.lineTo(cx - halfW, baseY); g.closePath(); g.clip();
+  for (let r = 0; r < rows; r++) {
+    if (r / rows > fillP) break;
+    const y = baseY - (r + 1) * (H / rows), rw = halfW * (1 - r / rows);
+    for (let c = -Math.floor(rw / 40); c < Math.floor(rw / 40); c++) {
+      g.fillStyle = (r + c) % 2 ? '#b89a63' : '#c7a86a';
+      g.fillRect(cx + c * 40, y, 38, H / rows - 2);
+    }
+  }
+  g.restore();
+  // 計數
+  const count = Math.round(fillP * M.BLOCKS);
+  text(g, count.toLocaleString('en-US') + ' 塊', cx, baseY + 70, { size: 44, align: 'center', weight: 900, color: YELLOW });
+
+  const t = M.throughput();
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.5); g.save(); g.globalAlpha = a;
+    const px = 1180;
+    text(g, '把它除開來看', px, 300, { size: 34, weight: 800, color: '#eaf1ff' });
+    text(g, `平均每天 ≈ ${Math.round(t.perDay)} 塊`, px, 380, { size: 40, weight: 800, color: TEAL });
+    text(g, `換算下來 ≈ 每 ${t.minPerBlock.toFixed(1)} 分鐘 1 塊`, px, 450, { size: 40, weight: 800, color: TEAL });
+    g.restore();
+  }
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6); g.save(); g.globalAlpha = a;
+    const px = 1180, workers = Math.round(lerp(3000, 20000, smooth(clamp(s3 / 1.4))));
+    text(g, '只要同時組織', px, 560, { size: 34, color: MUTE });
+    text(g, workers.toLocaleString('en-US') + ' 名工人', px, 630, { size: 56, weight: 900, color: YELLOW });
+    text(g, '分成很多工班，就做得到', px, 690, { size: 32, color: MUTE });
+    text(g, '「不可能」→ 只是「很困難」', 1400, 800, { size: 44, align: 'center', weight: 900, color: GREEN });
+    g.restore();
+  }
+}
+
+// ===================================================================
+// 4~6 歲差星空（模擬 D，招牌）：find / align / drift
+// ===================================================================
+const POLE = { x: 960, y: 360 };
+const GROUNDY = 980;
+function drawSky(g, pl) {
+  nightSky(g, pl, 1);
+  // 地平線 + 小金字塔
+  g.fillStyle = '#121a2a'; g.fillRect(0, GROUNDY, 1920, 100);
+  drawPyramidTriangle(g, 960, GROUNDY, 70, 80, { stroke: 'rgba(150,170,210,0.6)', fill: 'rgba(25,33,50,0.95)', lw: 3 });
+  const mode = pl.def.mode;
+  if (mode === 'find') drawSkyFind(g, pl);
+  else if (mode === 'align') drawSkyAlign(g, pl);
+  else drawSkyDrift(g, pl);
+}
+function poleCross(g, alpha = 1) {
+  g.save(); g.globalAlpha = alpha; g.strokeStyle = TEAL; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(POLE.x - 22, POLE.y); g.lineTo(POLE.x + 22, POLE.y); g.moveTo(POLE.x, POLE.y - 22); g.lineTo(POLE.x, POLE.y + 22); g.stroke();
+  g.restore();
+}
+function drawSkyFind(g, pl) {
+  text(g, '沒有指南針，怎麼找到正北？', 960, 90, { size: 54, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s2 = since(pl, 2);
+  poleCross(g, 0.9);
+  text(g, '天球北極＝正北的方向', POLE.x + 230, POLE.y + 6, { size: 28, color: TEAL, align: 'left' });
+  // 年代：show1 現代；show2 倒回公元前 2500
+  const yr = pl.show >= 2 ? Math.round(lerp(2026, -2500, smooth(clamp(s2 / 2.6)))) : 2026;
+  const away = pl.show >= 2 ? lerp(0.6, 25, smooth(clamp(s2 / 2.6))) : 0.6;   // 北極星離極度數
+  // 北極星
+  const pxs = POLE.x + Math.sin(2.0) * away * 11, pys = POLE.y + Math.cos(2.0) * away * 11;
+  star(g, pxs, pys, 5, YELLOW, 1);
+  text(g, '北極星', pxs + 16, pys + 6, { size: 28, color: YELLOW });
+  if (pl.show >= 2 && away > 5) {
+    g.save(); g.setLineDash([8, 8]); g.strokeStyle = 'rgba(255,204,77,0.5)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(POLE.x, POLE.y); g.lineTo(pxs, pys); g.stroke(); g.restore();
+    text(g, `離正北約 ${Math.round(away)} 度`, (POLE.x + pxs) / 2 + 30, (POLE.y + pys) / 2, { size: 26, color: ORANGE });
+  }
+  const yrTxt = yr >= 0 ? `公元 ${yr} 年` : `公元前 ${-yr} 年`;
+  text(g, yrTxt, 960, 560, { size: 64, align: 'center', weight: 900, color: '#eaf1ff' });
+  text(g, pl.show < 2 ? '現在：抬頭看北極星就好' : (away > 20 ? '那時候，正北附近根本沒有亮星' : '把時間倒回去…（地軸歲差）'), 960, 640, { size: 40, align: 'center', weight: 800, color: pl.show >= 2 && away > 20 ? YELLOW : MUTE });
+}
+function twoStars(g, pl, tilt) {
+  // 以 POLE 為中心、半徑 R、沿 tilt 方向的一對對角星（北極二 / 開陽）
+  const R = 250;
+  const ax = POLE.x + Math.sin(tilt) * R, ay = POLE.y - Math.cos(tilt) * R;
+  const bx = POLE.x - Math.sin(tilt) * R, by = POLE.y + Math.cos(tilt) * R;
+  // 連線
+  g.save(); g.strokeStyle = 'rgba(207,224,255,0.5)'; g.lineWidth = 2; g.setLineDash([6, 8]);
+  g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.setLineDash([]); g.restore();
+  star(g, ax, ay, 6, '#fff', 1); text(g, '北極二', ax + 16, ay, { size: 26, color: '#cfe0ff' });
+  star(g, bx, by, 6, '#fff', 1); text(g, '開陽', bx + 16, by + 6, { size: 26, color: '#cfe0ff' });
+  return { ax, ay, bx, by };
+}
+function drawSkyAlign(g, pl) {
+  text(g, '兩顆星，夾出一條看不見的正北線', 960, 90, { size: 52, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s2 = since(pl, 2);
+  // 鉛垂線（固定垂直參考）
+  g.save(); g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 2; g.setLineDash([4, 10]);
+  g.beginPath(); g.moveTo(POLE.x, 150); g.lineTo(POLE.x, GROUNDY); g.stroke(); g.setLineDash([]); g.restore();
+  text(g, '鉛垂線', POLE.x + 20, 180, { size: 26, color: MUTE });
+  poleCross(g, 0.9);
+  // 傾角：show1 偏著；show2 轉到垂直對齊
+  const tilt0 = 0.6;
+  const tilt = pl.show >= 2 ? lerp(tilt0, 0, smooth(clamp(s2 / 2.2))) : tilt0;
+  twoStars(g, pl, tilt);
+  const aligned = pl.show >= 2 && Math.abs(tilt) < 0.02;
+  if (aligned) {
+    const fl = 0.5 + 0.5 * Math.sin(pl.time * 6);
+    g.save(); g.globalAlpha = 0.8; g.strokeStyle = YELLOW; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(POLE.x, POLE.y); g.lineTo(POLE.x, GROUNDY); g.stroke(); g.restore();
+    text(g, '正北', POLE.x + 22, GROUNDY - 40, { size: 36, weight: 900, color: YELLOW, alpha: fl });
+  }
+  text(g, pl.show < 2 ? '天極兩側，各有一顆星' : (aligned ? '鉛垂線同時穿過兩顆星 → 指向正北' : '讓星空轉到兩星與鉛垂線重合…'), 960, 1030, { size: 38, align: 'center', weight: 800, color: aligned ? YELLOW : MUTE });
+}
+function drawSkyDrift(g, pl) {
+  text(g, '歲差，把星空變成一座時鐘', 960, 90, { size: 52, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s1 = since(pl, 1), s2 = since(pl, 2), s3 = since(pl, 3);
+  // 鉛垂參考
+  g.save(); g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 2; g.setLineDash([4, 10]);
+  g.beginPath(); g.moveTo(POLE.x, 150); g.lineTo(POLE.x, GROUNDY); g.stroke(); g.setLineDash([]); g.restore();
+  poleCross(g, 0.8);
+  // 兩星線隨「年代」緩緩漂（歲差）
+  const drift = Math.sin(pl.time * 0.5) * 0.14;
+  twoStars(g, pl, drift);
+  // 測出的正北線跟著偏
+  g.save(); g.strokeStyle = YELLOW; g.lineWidth = 4; g.globalAlpha = 0.85;
+  g.beginPath(); g.moveTo(POLE.x, POLE.y); g.lineTo(POLE.x + Math.sin(drift) * 620, POLE.y + Math.cos(drift) * 620); g.stroke(); g.restore();
+  text(g, '這條「正北線」每過一些年就偏一點', 960, 1030, { size: 34, align: 'center', weight: 800, color: MUTE });
+
+  // show2：不同金字塔的方位偏差，疊在歲差漂移曲線上
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.6); g.save(); g.globalAlpha = a;
+    const px = 1360, py = 300, pw = 460, ph = 260;
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, py + ph / 2); g.lineTo(px + pw, py + ph / 2); g.stroke();
+    text(g, '← 較早', px, py - 10, { size: 22, color: MUTE }); text(g, '較晚 →', px + pw, py - 10, { size: 22, align: 'right', color: MUTE });
+    text(g, '方位偏差', px - 10, py + 30, { size: 22, align: 'right', color: MUTE });
+    // 漂移曲線
+    g.strokeStyle = BLUE; g.lineWidth = 3; g.beginPath();
+    for (let i = 0; i <= 40; i++) { const u = i / 40, X = px + u * pw, Y = py + ph / 2 - Math.sin((u - 0.5) * 2.4) * 70; i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke();
+    // 資料點
+    const pts = [[0.18, -0.4], [0.34, -0.1], [0.5, 0.0], [0.66, 0.25], [0.82, 0.5]];
+    pts.forEach(([u, j], i) => {
+      const show = clamp((s2 - 0.3 - i * 0.25) / 0.4); if (show <= 0) return;
+      const X = px + u * pw, Y = py + ph / 2 - Math.sin((u - 0.5) * 2.4) * 70;
+      g.save(); g.globalAlpha = a * show; g.fillStyle = YELLOW; g.beginPath(); g.arc(X, Y, 7, 0, 7); g.fill(); g.restore();
+    });
+    text(g, '各金字塔的偏差，剛好跟著星星漂', px + pw / 2, py + ph + 36, { size: 26, align: 'center', color: '#cfe0ff' });
+    g.restore();
+    if (s2 > 1.6) text(g, '反推：大金字塔對齊 ≈ 公元前 2467 年', 960, 170, { size: 40, align: 'center', weight: 900, color: YELLOW, alpha: clamp((s2 - 1.6) / 0.5) });
+  }
+  // show3：並陳秋分影子法
+  if (pl.show >= 3) {
+    const a = appear(pl, 3, 0.6); g.save(); g.globalAlpha = a;
+    const gx = 300, gy = 760;
+    roundRect(g, gx - 180, gy - 220, 440, 360, 16); g.fillStyle = 'rgba(10,16,30,0.9)'; g.fill(); g.strokeStyle = ORANGE; g.lineWidth = 2; g.stroke();
+    text(g, '另一說：秋分日影法', gx + 40, gy - 180, { size: 30, align: 'center', weight: 800, color: ORANGE });
+    // 日弧 + 竿影
+    g.strokeStyle = 'rgba(255,204,77,0.5)'; g.lineWidth = 2; g.beginPath(); g.arc(gx + 40, gy + 40, 150, Math.PI, 2 * Math.PI); g.stroke();
+    const sunA = Math.PI + (0.3 + 0.4 * (0.5 + 0.5 * Math.sin(pl.time))) * Math.PI;
+    const sunX = gx + 40 + Math.cos(sunA) * 150, sunY = gy + 40 + Math.sin(sunA) * 150;
+    star(g, sunX, sunY, 8, YELLOW, 1);
+    g.strokeStyle = '#caa86a'; g.lineWidth = 5; g.beginPath(); g.moveTo(gx + 40, gy + 40); g.lineTo(gx + 40, gy - 10); g.stroke();  // 竿
+    g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 4; g.beginPath(); g.moveTo(gx + 40, gy + 40); g.lineTo(gx + 40 - (sunX - (gx + 40)) * 0.5, gy + 40); g.stroke();  // 影
+    text(g, '日影掃出東西向，同樣能定方位', gx + 40, gy + 110, { size: 24, align: 'center', color: MUTE });
+    g.restore();
+    text(g, '兩種方法，都能被重算、被檢驗 —— 不是神蹟', 1250, 980, { size: 34, align: 'center', weight: 800, color: GREEN, alpha: a });
+  }
+}
+
+// ===================================================================
+// 7 緲子掃描（模擬 E）：宇宙射線幫金字塔照 X 光
+// ===================================================================
+const MUONS = M.muonTracks(60, 404);
+function drawMuon(g, pl) {
+  bg(g, '#070c1c', '#02030a');
+  text(g, '四千年後，用宇宙射線再量一次', 960, 90, { size: 52, align: 'center', weight: 900, color: '#eaf1ff' });
+  const s1 = since(pl, 1), s2 = since(pl, 2);
+  const cx = 960, baseY = 940, halfW = 440, H = 560;
+  // 金字塔剖面
+  drawPyramidTriangle(g, cx, baseY, halfW, H, { stroke: STONE, fill: 'rgba(70,82,110,0.35)', lw: 4 });
+  // 已知通道（王殿、大甬道）
+  g.save(); g.strokeStyle = 'rgba(207,224,255,0.5)'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx - 10, baseY - 120); g.lineTo(cx + 120, baseY - 300); g.stroke();   // 大甬道
+  g.restore();
+  text(g, '大甬道', cx + 150, baseY - 250, { size: 24, color: '#cfe0ff' });
+  // 隱藏空洞（show2 浮現）
+  const voidReveal = pl.show >= 2 ? smooth(clamp(s2 / 1.6)) : 0;
+  if (voidReveal > 0) {
+    g.save(); g.globalAlpha = voidReveal;
+    g.fillStyle = 'rgba(255,204,77,0.25)'; g.strokeStyle = YELLOW; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(cx + 40, baseY - 380, 150 * (0.4 + 0.6 * voidReveal), 44, -0.5, 0, 7); g.fill(); g.stroke();
+    g.restore();
+  }
+  // 緲子雨
+  for (const m of MUONS) {
+    const t = (pl.time * 0.6 + m.phase) % 1;
+    const x0 = m.x * 1920, y0 = -20;
+    const x1 = x0 + Math.tan(m.ang) * 1000, y1 = 1000 * (0.2 + t);
+    // 判斷是否穿過空洞區（示意）：中央偏右上
+    const thruVoid = Math.abs(m.x - 0.54) < 0.06;
+    g.save(); g.globalAlpha = 0.5 * (1 - t * 0.3);
+    g.strokeStyle = thruVoid && voidReveal > 0.3 ? YELLOW : 'rgba(120,160,255,0.5)';
+    g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + Math.tan(m.ang) * y1, y1); g.stroke();
+    g.restore();
+  }
+  // 偵測器
+  g.fillStyle = '#2b3550'; roundRect(g, cx - 120, baseY + 6, 240, 22, 6); g.fill();
+  text(g, '緲子偵測器', cx - 320, baseY + 28, { size: 26, align: 'right', color: MUTE });
+
+  text(g, pl.show < 2 ? '石頭越厚，擋下的緲子越多；空的地方，穿過來特別多' : '大甬道正上方，發現一個至少 30 公尺長的隱藏空間', 960, 1035, { size: 36, align: 'center', weight: 800, color: pl.show >= 2 ? YELLOW : MUTE });
+  if (pl.show >= 2 && voidReveal > 0.8) text(g, '它做什麼用的，至今沒有答案', 960, 250, { size: 32, align: 'center', weight: 800, color: YELLOW });
+}
+
+// ===================================================================
+// 8 結論
+// ===================================================================
+function drawConclusion(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  const s2 = since(pl, 2);
+  text(g, '金字塔真正了不起的地方', 960, 180, { size: 56, align: 'center', weight: 900, color: TEAL, alpha: appear(pl, 1, 0.6) });
+  if (pl.show >= 1) {
+    // 三個招牌畫面向中間收束
+    const items = [['0.06°', '對準正北', BLUE], ['兩顆星', '定出中線', YELLOW], ['緲子', '照出空洞', GREEN]];
+    items.forEach(([a, b, c], i) => {
+      const al = appear(pl, 1, 0.4 + i * 0.2); g.save(); g.globalAlpha = al;
+      const x = 480 + i * 480, y = 440;
+      roundRect(g, x - 170, y - 70, 340, 150, 18); g.fillStyle = 'rgba(20,30,52,0.85)'; g.fill(); g.strokeStyle = c; g.lineWidth = 3; g.stroke();
+      text(g, a, x, y - 4, { size: 48, align: 'center', weight: 900, color: c });
+      text(g, b, x, y + 48, { size: 30, align: 'center', color: '#cfe0ff' });
+      g.restore();
+    });
+    text(g, '不是神秘，是「可被測量的精準」', 960, 680, { size: 48, align: 'center', weight: 800, color: '#eaf1ff', alpha: appear(pl, 1, 1.2) });
+  }
+  if (pl.show >= 2) {
+    text(g, '真正的神秘，是被精準解釋之後', 960, 830, { size: 44, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 2, 0.5) });
+    text(g, '依然讓你敬畏', 960, 896, { size: 44, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 2, 0.8) });
+  }
+}
+
+// ===================================================================
+// 鉤子（老高式）：緯度 29.9792458° ＝ 光速 299792458，數字一模一樣
+// ===================================================================
+function drawHook(g, pl) {
+  nightSky(g, pl, 0.8);
+  g.fillStyle = '#121a2a'; g.fillRect(0, 980, 1920, 100);
+  drawPyramidTriangle(g, 960, 980, 150, 170, { stroke: 'rgba(150,170,210,0.4)', fill: 'rgba(18,26,42,0.95)', lw: 3 });
+  text(g, '大金字塔，藏著一個數字', 960, 120, { size: 52, align: 'center', weight: 900, color: '#eaf1ff' });
+  if (pl.show >= 1) text(g, '北緯  29.9792458°', 960, 300, { size: 64, align: 'center', weight: 900, color: TEAL, alpha: appear(pl, 1, 0.6) });
+  if (pl.show >= 2) {
+    const a = appear(pl, 2, 0.6), a2 = appear(pl, 2, 1.0);
+    text(g, '光速  299792458 公尺/秒', 960, 420, { size: 64, align: 'center', weight: 900, color: YELLOW, alpha: a });
+    const glow = 0.45 + 0.45 * Math.sin(pl.time * 4);
+    g.save(); g.globalAlpha = a2;
+    roundRect(g, 560, 540, 800, 120, 18); g.fillStyle = 'rgba(255,255,255,0.06)'; g.fill();
+    g.strokeStyle = `rgba(255,255,255,${0.4 + 0.5 * glow})`; g.lineWidth = 3; g.stroke(); g.restore();
+    text(g, '2 9 9 7 9 2 4 5 8', 960, 620, { size: 66, align: 'center', weight: 900, color: '#fff', alpha: a2 });
+    text(g, '同樣九個數字，一模一樣', 960, 725, { size: 40, align: 'center', weight: 800, color: '#cfe0ff', alpha: appear(pl, 2, 1.4) });
+  }
+  if (pl.show >= 3) text(g, '4500 年前，怎麼可能知道光速？', 960, 840, { size: 50, align: 'center', weight: 900, color: RED, alpha: appear(pl, 3, 0.5) });
+}
+
+// ===================================================================
+// 堆疊：把四個「巧合」疊在一起，堆到最毛 → 但我把它們丟進程式
+// ===================================================================
+function drawStack(g, pl) {
+  bg(g, '#0b1222', '#05070d'); nightSky(g, pl, 0.4);
+  text(g, '而且，這樣的「巧合」不只一個', 960, 110, { size: 50, align: 'center', weight: 900, color: '#eaf1ff' });
+  const cards = [
+    { show: 0, col: TEAL,   t: '光速',       s: '緯度 = 299792458' },
+    { show: 1, col: BLUE,   t: '圓周率',     s: '周長 ÷ 高 = 2π' },
+    { show: 2, col: YELLOW, t: '獵戶座腰帶', s: '三顆星 對 三金字塔' },
+    { show: 2, col: GREEN,  t: '地球陸地中心', s: '它就在正中央？' },
+  ];
+  const W = 400, H = 300, gap = 40, total = cards.length * W + (cards.length - 1) * gap, x0 = (1920 - total) / 2, y = 330;
+  const pulse = pl.show >= 3 ? 0.5 + 0.5 * Math.sin(pl.time * 5) : 0;
+  cards.forEach((c, i) => {
+    const a = c.show === 0 ? clamp(pl.time / 0.6) : appear(pl, c.show, 0.6 + Math.max(0, i - 1) * 0.15);
+    if (a <= 0) return;
+    const x = x0 + i * (W + gap), slide = (1 - a) * 40;
+    g.save(); g.globalAlpha = a;
+    roundRect(g, x, y + slide, W, H, 18); g.fillStyle = 'rgba(16,24,42,0.92)'; g.fill();
+    g.strokeStyle = c.col; g.lineWidth = 3 + pulse * 4; g.stroke();
+    text(g, c.t, x + W / 2, y + slide + 86, { size: 40, align: 'center', weight: 900, color: c.col });
+    text(g, c.s, x + W / 2, y + slide + 172, { size: 29, align: 'center', color: '#cfe0ff' });
+    text(g, '?', x + W / 2, y + slide + 258, { size: 54, align: 'center', weight: 900, color: 'rgba(255,255,255,0.5)' });
+    g.restore();
+  });
+  if (pl.show >= 3) {
+    text(g, '一個石堆，同時藏著光速、圓周率、星座、地球中心？', 960, 730, { size: 42, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 3, 0.5) });
+    text(g, '起雞皮疙瘩了嗎？——但我把每一個，都丟進了程式', 960, 805, { size: 38, align: 'center', weight: 800, color: '#eaf1ff', alpha: appear(pl, 3, 1.2) });
+  }
+}
+
+// ===================================================================
+// 拆光速：公尺晚生／肘尺湊不出／真實緯度被四捨五入／整圈緯線一堆城市
+// ===================================================================
+function drawBustLight(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '拆解 ①：光速緯度', 960, 100, { size: 50, align: 'center', weight: 900, color: TEAL });
+  const broken = pl.show >= 4;
+  const jit = broken ? Math.sin(pl.time * 40) * 3 : 0;
+  g.save(); g.globalAlpha = broken ? 0.45 : 0.9;
+  text(g, '29.9792458°', 960 + jit, 250, { size: 70, align: 'center', weight: 900, color: broken ? MUTE : YELLOW });
+  if (broken) { g.strokeStyle = RED; g.lineWidth = 6; g.beginPath(); g.moveTo(650, 236); g.lineTo(1270, 262); g.stroke(); }
+  g.restore();
+  const rows = [
+    '公尺和經緯度，是四千年後才發明的',
+    '用埃及「肘尺」來量，根本湊不出這串數字',
+    '真實緯度其實是 29.9791750，被四捨五入了',
+    '這條緯線繞地球一圈，上面有好幾十個城市',
+  ];
+  rows.forEach((r, i) => {
+    const sh = i + 1; if (pl.show < sh) return;
+    const a = appear(pl, sh, 0.5), y = 370 + i * 100, slide = (1 - a) * 50;
+    g.save(); g.globalAlpha = a; g.strokeStyle = RED; g.lineWidth = 5;
+    const cx = 430 - slide, cy = y - 12;
+    g.beginPath(); g.moveTo(cx - 15, cy - 15); g.lineTo(cx + 15, cy + 15); g.moveTo(cx + 15, cy - 15); g.lineTo(cx - 15, cy + 15); g.stroke();
+    text(g, r, 480 - slide, y, { size: 37, align: 'left', weight: 700, color: '#eaf1ff' });
+    g.restore();
+  });
+  if (pl.show >= 4) {
+    const y = 858; g.save(); g.globalAlpha = appear(pl, 4, 0.6);
+    g.strokeStyle = 'rgba(111,168,255,0.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(240, y); g.lineTo(1680, y); g.stroke();
+    for (let i = 0; i < 12; i++) star(g, 300 + i * 125 + Math.sin(pl.time + i) * 4, y, 4, i === 6 ? YELLOW : '#6fa8ff', 0.9);
+    text(g, '北緯 29.979° 這條線', 240, y - 18, { size: 24, color: MUTE, align: 'left' }); g.restore();
+    text(g, '巧合 ①　拆掉 ✓', 960, 1010, { size: 46, align: 'center', weight: 900, color: GREEN, alpha: appear(pl, 4, 1.0) });
+  }
+}
+
+// ===================================================================
+// 連拆三個：陸地質心 / 圓周率(seked) / 獵戶座
+// ===================================================================
+function drawBustMore(g, pl) {
+  bg(g, '#0c1526', '#05080f');
+  text(g, '剩下三個，拆得更快', 960, 100, { size: 50, align: 'center', weight: 900, color: TEAL });
+  const colX = [360, 960, 1560];
+  if (pl.show >= 1) drawPanelCentroid(g, pl, colX[0], appear(pl, 1, 0.6));
+  if (pl.show >= 2) drawPanelPi(g, pl, colX[1], appear(pl, 2, 0.6));
+  if (pl.show >= 3) drawPanelOrion(g, pl, colX[2], appear(pl, 3, 0.6));
+  if (pl.show >= 3) text(g, '四個巧合，全部拆完 ✓', 960, 1010, { size: 46, align: 'center', weight: 900, color: GREEN, alpha: appear(pl, 3, 1.2) });
+}
+function drawPanelCentroid(g, pl, cx, a) {
+  g.save(); g.globalAlpha = a;
+  text(g, '陸地中心？', cx, 220, { size: 38, align: 'center', weight: 900, color: YELLOW });
+  const cy = 480, r = 145;
+  g.strokeStyle = BLUE; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+  g.save(); g.globalAlpha = a * 0.35; g.strokeStyle = BLUE; g.lineWidth = 2;
+  for (let k = 1; k <= 2; k++) { g.beginPath(); g.ellipse(cx, cy, k * r / 2.5, r, 0, 0, 7); g.stroke(); }
+  g.beginPath(); g.ellipse(cx, cy, r, r * 0.35, 0, 0, 7); g.stroke(); g.restore();
+  const gz = { x: cx + 18, y: cy + 48 }, ct = { x: cx - 12, y: cy - 66 };
+  arrow(g, gz.x, gz.y, ct.x, ct.y, 'rgba(255,90,110,0.85)', 3, true);
+  star(g, gz.x, gz.y, 7, YELLOW); text(g, '吉薩', gz.x + 14, gz.y + 10, { size: 23, color: YELLOW, align: 'left' });
+  const pr = 7 + 3 * Math.sin(pl.time * 4); star(g, ct.x, ct.y, pr, RED); text(g, '實算質心', ct.x - 14, ct.y - 12, { size: 23, color: RED, align: 'right' });
+  text(g, '差 1000 公里（在土耳其）', cx, cy + r + 56, { size: 27, align: 'center', weight: 800, color: '#eaf1ff' });
+  text(g, '只有挑過的地圖才成立', cx, cy + r + 98, { size: 25, align: 'center', color: MUTE });
+  g.restore();
+}
+function drawPanelPi(g, pl, cx, a) {
+  g.save(); g.globalAlpha = a;
+  text(g, '圓周率？', cx, 220, { size: 38, align: 'center', weight: 900, color: BLUE });
+  const ax = cx, ay = 430, blx = cx - 130, bly = 650, brx = cx + 130;
+  g.strokeStyle = STONE; g.lineWidth = 4; g.beginPath(); g.moveTo(ax, ay); g.lineTo(brx, bly); g.lineTo(blx, bly); g.closePath(); g.stroke();
+  g.strokeStyle = TEAL; g.lineWidth = 2; g.setLineDash([5, 6]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, bly); g.stroke(); g.setLineDash([]);
+  text(g, '升 1 肘', ax + 12, (ay + bly) / 2, { size: 22, color: TEAL, align: 'left' });
+  text(g, '退 5½ 掌（seked）', (ax + brx) / 2 + 10, bly + 32, { size: 22, color: TEAL, align: 'center' });
+  text(g, 'π 是坡度的副產品', cx, 740, { size: 30, align: 'center', weight: 800, color: '#eaf1ff' });
+  text(g, '不必先懂 π', cx, 782, { size: 25, align: 'center', color: MUTE });
+  g.restore();
+}
+function drawPanelOrion(g, pl, cx, a) {
+  g.save(); g.globalAlpha = a;
+  text(g, '獵戶座？', cx, 220, { size: 38, align: 'center', weight: 900, color: YELLOW });
+  const belt = [[-92, -18], [2, 2], [86, 26]];
+  belt.forEach(([dx, dy], i) => star(g, cx + dx, 350 + dy, 7, '#fff', 0.7 + 0.3 * Math.sin(pl.time * 3 + i)));
+  text(g, '⟲ 星圖要先上下顛倒', cx, 470, { size: 25, align: 'center', color: ORANGE });
+  const pyr = [[-96, 0], [6, 0], [72, 22]];
+  pyr.forEach(([dx, dy]) => drawPyramidTriangle(g, cx + dx, 650 + dy, 34, 44, { stroke: STONE, fill: 'rgba(60,72,100,0.6)', lw: 2 }));
+  text(g, '挑的星還不是最近的', cx, 740, { size: 30, align: 'center', weight: 800, color: '#eaf1ff' });
+  text(g, '「很難更不像對應了」', cx, 782, { size: 25, align: 'center', color: MUTE });
+  g.restore();
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const DEMO = {
+  teaser:     [{ t: 0.3, show: 1 }, { t: 4, show: 2 }, { t: 7, show: 3 }, { t: 10, do: 'end' }],
+  hook:       [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 8, show: 3 }, { t: 12, do: 'end' }],
+  stack:      [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 7, show: 3 }, { t: 12, do: 'end' }],
+  bustLight:  [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 6, show: 3 }, { t: 9, show: 4 }, { t: 13, do: 'end' }],
+  bustMore:   [{ t: 0.3, show: 1 }, { t: 4, show: 2 }, { t: 8, show: 3 }, { t: 13, do: 'end' }],
+  precision:  [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 7, show: 3 }, { t: 11, do: 'end' }],
+  friction:   [{ t: 0.3, show: 1 }, { t: 3.5, show: 2 }, { t: 8, show: 3 }, { t: 12, do: 'end' }],
+  blocks:     [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 6.5, show: 3 }, { t: 11, do: 'end' }],
+  skyfind:    [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 9, do: 'end' }],
+  skyalign:   [{ t: 0.3, show: 1 }, { t: 2.5, show: 2 }, { t: 9, do: 'end' }],
+  skydrift:   [{ t: 0.3, show: 1 }, { t: 3, show: 2 }, { t: 8, show: 3 }, { t: 13, do: 'end' }],
+  muon:       [{ t: 0.3, show: 1 }, { t: 3.5, show: 2 }, { t: 9, do: 'end' }],
+  conclusion: [{ t: 0.5, show: 1 }, { t: 4, show: 2 }, { t: 8, do: 'end' }],
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["teaser","預告"],["hook","緯度和光速一樣？"],["stack","巧合越堆越高"],["bustLight","拆解光速巧合"],["bustMore","連拆三個巧合"],["precision","真正的精準"],["friction","怎麼拖動石塊"],["blocks","要搬多少石塊"],["skyfind","找出正北"],["skyalign","用兩顆星對齊"],["skydrift","星星會漂移"],["muon","用緲子透視金字塔"],["conclusion","結論"]],
+  make: k => new Player(k, {}, DEMO[k]),
+  draw,
+});
+</script>
+</body>
+</html>

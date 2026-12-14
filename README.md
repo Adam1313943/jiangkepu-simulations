@@ -4,7 +4,9 @@ YouTube 頻道「[講科普](https://www.youtube.com/@講科普)」每一集的�
 
 **線上直接看：<https://sim.momosoft.one/>**
 
-*Browser-based science simulations from a Traditional Chinese YouTube channel. Plain HTML and JavaScript, no build step.*
+四種語言：[繁體中文](https://sim.momosoft.one/)｜[简体中文](https://sim.momosoft.one/zh-cn/)｜[English](https://sim.momosoft.one/en/)｜[日本語](https://sim.momosoft.one/ja/)
+
+*Browser-based science simulations from a Traditional Chinese YouTube channel, also available in [English](https://sim.momosoft.one/en/). Plain HTML and JavaScript, no build step.*
 
 ## 收錄內容
 
@@ -21,6 +23,7 @@ YouTube 頻道「[講科普](https://www.youtube.com/@講科普)」每一集的�
 | 第 9 集 | [外星人呢？他們都到哪去了？](https://www.youtube.com/watch?v=uEnHHQUFS7A) | [`ep09`](ep09)：德雷克方程式與銀河殖民 |
 | 第 11 集 | [我們活在模擬裡？](https://www.youtube.com/watch?v=-N_G8VZXgVM) | [`ep11`](ep11)：生命遊戲、雙縫、宇宙射線 |
 | 第 12 集 | [冥王星的天空，正在掉下來？](https://www.youtube.com/watch?v=9HvnzfuPrQ4) | [`ep12`](ep12)：掩星、氮冰的心跳、氣壓變化 |
+| 第 13 集 | 太陽系的盡頭，真的有一道牆？（影片即將上架） | [`ep13`](ep13)：太陽風泡泡、五萬度的火牆、宇宙射線與台灣縮尺 |
 
 第 1、2 集可以自由操作；第 3 集之後是把影片裡的場景一段一段播放，可以暫停、重播和跳段。第 10 集尚未發布。
 
@@ -41,6 +44,10 @@ python3 -m http.server 8000
 - `epXX/index.html`：場景、繪圖與時間軸
 - `epXX/model.mjs`、`ep02/physics.mjs`：計算模型，可以單獨用 Node.js 載入
 - `shared/`：共用的播放介面與樣式
+- `shared/i18n.js`、`shared/i18n/`：其他語言的譯文。模擬程式只有一份，畫面上的文字在顯示時才換成譯文
+- `zh-cn/`、`en/`、`ja/`：各語言的網頁，共用 `epXX/` 裡的程式
+
+翻譯有錯或不自然，也歡迎開 Issue 告訴我。
 
 ## 這些模擬有多準
 
@@ -52,10 +59,10 @@ python3 -m http.server 8000
 
 ## 使用統計
 
-正式網站有匿名使用統計（[`shared/stats.js`](shared/stats.js)），記錄瀏覽、停留時間與遊玩次數，不用 Cookie，不記錄輸入的名字和照片。只在 sim.momosoft.one 運作，自己架設的版本不會送出資料。
+正式網站有匿名使用統計（[`shared/stats.js`](shared/stats.js)），記錄瀏覽、頁面語言、停留時間與遊玩次數，不用 Cookie，不記錄輸入的名字和照片。只在 sim.momosoft.one 運作，自己架設的版本不會送出資料。
 
 ## 授權
 
 - 程式碼：[GPL-3.0](LICENSE)。可以自由使用和修改；散布修改版時，也要用同樣的授權公開原始碼。
-- 第 12 集的星球影像與第 1 集使用的外部套件：見 [ASSETS.md](ASSETS.md)。
+- 第 12、13 集的星球影像與第 1 集使用的外部套件：見 [ASSETS.md](ASSETS.md)。
 - 影片、旁白、頻道名稱與標誌不在授權範圍內。

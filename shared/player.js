@@ -35,7 +35,7 @@ export function mount({ canvas, scenes, make, draw, ready }) {
     idx = (i + scenes.length) % scenes.length;
     st = make(scenes[idx][0]); t = 0; acc = 0; playing = true;
     chips.forEach((b, k) => b.classList.toggle('on', k === idx));
-    if (remember) history.replaceState(null, '', '#' + scenes[idx][0]);
+    if (remember) history.replaceState(null, '', location.pathname + location.search + '#' + scenes[idx][0]);
     step();
     sync();
   }

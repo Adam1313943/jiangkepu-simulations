@@ -4,12 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>癌症疫苗出現了嗎？｜講科普互動模擬</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep03/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep03/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep03/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep03/">
 <meta name="description" content="T 細胞怎麼認出癌細胞？只教它認一種名牌，和一次教 34 種，結果差在哪裡？">
 <link rel="stylesheet" href="../shared/site.css">
 <script src="../shared/stats.js" defer></script>
 </head>
 <body>
-<nav id="siteBar"><a href="../">← 所有模擬</a><span class="title">第 3 集｜癌症疫苗出現了嗎？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep03">原始碼</a><a class="yt" href="https://www.youtube.com/watch?v=Ur9frPvQuyw">▶ 看影片</a></nav>
+<nav id="siteBar"><a href="../">← 所有模擬</a><span class="title">第 3 集｜癌症疫苗出現了嗎？</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep03">原始碼</a><a class="yt" href="https://www.youtube.com/watch?v=Ur9frPvQuyw">▶ 看影片</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep03/" selected>繁體中文</option><option value="../zh-cn/ep03/">简体中文</option><option value="../en/ep03/">English</option><option value="../ja/ep03/">日本語</option></select></nav>
 <main class="sim">
 <canvas id="view" width="1920" height="1080"></canvas>
 <section class="about"><h1>癌症疫苗出現了嗎？</h1><p>T 細胞怎麼認出癌細胞？只教它認一種名牌，和一次教 34 種，結果差在哪裡？</p><p>示意模擬，用來幫助理解；大小、顏色與速度不代表真實比例。空白鍵暫停，左右鍵換段。</p></section>
@@ -409,7 +413,7 @@ const DEMO = {
 mount({
   canvas: document.getElementById('view'),
   scenes: [["news","新聞重點"],["normal","正常的組織"],["residual","手術後殘留"],["tags","名牌特寫"],["brake","癌細胞踩煞車"],["process","疫苗製作流程"],["vaccine","打了疫苗之後"],["patients","一人一支"],["escape","只教一種：免疫逃脫"],["bars","教幾種才夠"],["trial","試驗結果"],["outro","巡邏的 T 細胞"]],
-  make: k => new Player(k, {}, DEMO[k]),
+  make: k => new Player(k, k === 'bars' ? { data: [['教 1 種', 100], ['教 2 種', 16], ['教 3 種', 1], ['教 34 種', 0]].map(([label, escaped]) => ({ label, escaped, total: 100 })) } : {}, DEMO[k]),
   draw,
 });
 </script>

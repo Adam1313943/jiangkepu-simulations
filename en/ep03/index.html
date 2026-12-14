@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../../ep03/">
+<script src="../shared/i18n/en/ep03.js"></script>
+<script src="../shared/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Is there finally a cancer vaccine?｜Jiang Kepu interactive simulations</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/ep03/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/ep03/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/ep03/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/ep03/">
+<meta name="description" content="How do T cells recognize cancer cells? What changes when you teach them 34 name tags instead of one?">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="../shared/stats.js" defer></script>
+</head>
+<body>
+<nav id="siteBar"><a href="../en/">← All simulations</a><span class="title">Episode 3｜Is there finally a cancer vaccine?</span><a class="src" href="https://github.com/Adam1313943/jiangkepu-simulations/tree/main/ep03">Source code</a><a class="yt" href="https://www.youtube.com/watch?v=Ur9frPvQuyw">▶ Video (Chinese)</a><select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="../ep03/">繁體中文</option><option value="../zh-cn/ep03/">简体中文</option><option value="../en/ep03/" selected>English</option><option value="../ja/ep03/">日本語</option></select></nav>
+<main class="sim">
+<canvas id="view" width="1920" height="1080"></canvas>
+<section class="about"><h1>Is there finally a cancer vaccine?</h1><p>How do T cells recognize cancer cells? What changes when you teach them 34 name tags instead of one?</p><p>A simplified simulation to aid understanding. Sizes, colors and speeds are not to scale. Press Space to pause and the arrow keys to change scenes.</p></section>
+</main>
+<script type="module">
+import { mount } from '../shared/player.js';
+import * as M from './model.mjs';
+import { SCENES, ALL34 } from './scenes.mjs';
+
+// ===== 外觀 =====
+const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
+const BG = '#121a2b';            // 細胞之間的空隙（組織液）
+const NORMAL_FILL = '#2f3c55', NORMAL_NUC = '#222c40';
+const CANCER_FILL = '#b8324f', CANCER_NUC = '#6e1830';
+const TIRED = '#6b7385';
+const YELLOW = '#ffcc4d';
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+// 名牌顏色：0 號固定青色（「只教一種」用），其他用黃金角分散色相
+// 色相避開紅、粉紅（癌細胞的顏色），只用 35°～295°
+const tagColor = g => g === 0 ? '#3fe0ff' : `hsl(${35 + (g * 97) % 260}, 90%, 62%)`;
+// ===== 播放 =====
+// script 事件（t 為影片秒數）：
+//   { t, speed: 每秒幾單位模擬時間, ramp?: 秒 }
+//   { t, cam: { cx, cy, span（畫面半高對應幾格）}, view?: 第幾個畫面, move?: 秒 }
+//   { t, caption: '文字' | null, view? }   { t, counter: true|false }   { t, show: n }（字卡第幾項）
+//   { t, do: 'end' }
+class Player {
+  constructor(sceneName, opts, script) {
+    this.def = SCENES[sceneName](opts ?? {});
+    this.list = [...(script ?? [])].sort((a, b) => a.t - b.t);
+    this.end = this.list.find(e => e.do === 'end')?.t ?? 20;
+    this.next = 0; this.time = 0; this.simT = 0;
+    this.speed = { from: 0, to: 1, t0: 0, ramp: 0 };
+    this.show = 0; this.showT = [];
+    this.counter = false;
+    const nv = this.def.worlds?.length ?? 0;
+    this.views = Array.from({ length: nv }, (_, i) => {
+      const wd = this.def.worlds[i];
+      const w = M.createWorld(wd.opts);
+      const fullSpan = w.o.H / 2;
+      return { wd, w, cam: { cx: w.o.W / 2, cy: w.o.H / 2, span: fullSpan }, camFrom: null, camTo: null, camT0: 0, camMove: 0,
+        caption: null, captionT: 0 };
+    });
+  }
+  curSpeed(t) {
+    const s = this.speed;
+    return s.ramp ? lerp(s.from, s.to, smooth(clamp((t - s.t0) / s.ramp))) : s.to;
+  }
+  fire(t) {
+    while (this.next < this.list.length && this.list[this.next].t <= t) {
+      const e = this.list[this.next++];
+      if ('speed' in e) this.speed = { from: this.curSpeed(t), to: e.speed, t0: e.t, ramp: e.ramp ?? 0 };
+      const targets = e.view === undefined ? this.views : [this.views[e.view]];
+      if (e.cam) for (const v of targets) { v.camFrom = { ...v.cam }; v.camTo = { ...v.cam, ...e.cam }; v.camT0 = e.t; v.camMove = e.move ?? 0; }
+      if ('caption' in e) for (const v of targets) { v.caption = e.caption; v.captionT = e.t; }
+      if ('counter' in e) this.counter = e.counter;
+      if ('show' in e && e.show > this.show) { for (let n = this.show + 1; n <= e.show; n++) this.showT[n] = e.t; this.show = e.show; }   // 只增不減
+    }
+  }
+  step(t, dt) {
+    this.time = t;
+    this.fire(t);
+    this.simT += this.curSpeed(t) * dt;
+    for (const v of this.views) {
+      while (v.w.t + v.w.o.dt <= this.simT + 1e-9) M.step(v.w);
+      if (v.camTo) {
+        const u = v.camMove ? smooth(clamp((t - v.camT0) / v.camMove)) : 1;
+        for (const k of ['cx', 'cy', 'span']) v.cam[k] = lerp(v.camFrom[k], v.camTo[k], u);
+        if (u >= 1) v.camTo = null;
+      }
+    }
+  }
+}
+
+// ===== 繪圖 =====
+function rects(layout, n) {
+  if (layout === 'split') return [{ x: 0, y: 0, w: 958, h: 1080 }, { x: 962, y: 0, w: 958, h: 1080 }];
+  return [{ x: 0, y: 0, w: 1920, h: 1080 }];
+}
+
+function text(g, s, x, y, { size = 40, color = '#fff', align = 'left', weight = 700, base = 'alphabetic', alpha = 1, shadow = true } = {}) {
+  g.save();
+  g.globalAlpha *= alpha;
+  g.font = `${weight} ${size}px ${FONT}`;
+  g.textAlign = align; g.textBaseline = base;
+  if (shadow) { g.lineWidth = size * 0.18; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineJoin = 'round'; g.strokeText(s, x, y); }
+  g.fillStyle = color; g.fillText(s, x, y);
+  g.restore();
+}
+
+function drawWorld(g, v, rect, pl) {
+  const { w, wd, cam } = v;
+  const k = rect.h / (2 * cam.span);                       // 每格幾像素
+  const X = x => rect.x + rect.w / 2 + (x - cam.cx) * k;
+  const Y = y => rect.y + rect.h / 2 + (y - cam.cy) * k;
+  const tNow = w.t;                                         // 細胞狀態用最近一步
+  const alpha = clamp((pl.simT - (w.t - w.o.dt)) / w.o.dt); // T 細胞位置插值（上一步 → 這一步）
+  g.save();
+  g.beginPath(); g.rect(rect.x, rect.y, rect.w, rect.h); g.clip();
+  g.fillStyle = BG; g.fillRect(rect.x, rect.y, rect.w, rect.h);
+  // 可見範圍
+  const x0 = cam.cx - rect.w / 2 / k - 1, x1 = cam.cx + rect.w / 2 / k + 1;
+  const y0 = cam.cy - cam.span - 1, y1 = cam.cy + cam.span + 1;
+  const vis = [];
+  for (let s = 0; s < w.N; s++) if (w.x[s] >= x0 && w.x[s] <= x1 && w.y[s] >= y0 && w.y[s] <= y1) vis.push(s);
+  const grow = s => { const a = tNow - w.bornAt[s]; return a < 0.8 ? 0.45 + 0.55 * smooth(a / 0.8) : 1; };
+  // 正常細胞（一次畫完同色的）
+  for (const [fill, rr] of [[NORMAL_FILL, 0.46], [NORMAL_NUC, 0.2]]) {
+    g.fillStyle = fill; g.beginPath();
+    for (const s of vis) if (w.type[s] === M.NORMAL) { const r = rr * k * grow(s); g.moveTo(X(w.x[s]) + r, Y(w.y[s])); g.arc(X(w.x[s]), Y(w.y[s]), r, 0, 6.2832); }
+    g.fill();
+  }
+  // 剛消失的細胞：被 T 細胞消滅的閃一下、縮小；手術切除的淡出
+  for (const s of vis) {
+    if (w.type[s] !== M.EMPTY) continue;
+    const a = tNow - w.diedAt[s];
+    if (a < 0 || a > 1.6) continue;
+    const by = w.killedBy[s];
+    if (by === -2) { g.globalAlpha = 1 - a / 1.6; g.fillStyle = CANCER_FILL; }
+    else if (by >= 0) { g.globalAlpha = (1 - a / 1.6) * 0.9; g.fillStyle = a < 0.3 ? '#ffffff' : '#ffb3c4'; }
+    else continue;
+    g.beginPath(); g.arc(X(w.x[s]), Y(w.y[s]), 0.47 * k * (1 - 0.6 * a / 1.6), 0, 6.2832); g.fill();
+    g.globalAlpha = 1;
+  }
+  // 癌細胞
+  for (const [fill, rr] of [[CANCER_FILL, 0.48], [CANCER_NUC, 0.24]]) {
+    g.fillStyle = fill; g.beginPath();
+    for (const s of vis) if (w.type[s] === M.CANCER) { const r = rr * k * grow(s); g.moveTo(X(w.x[s]) + r, Y(w.y[s])); g.arc(X(w.x[s]), Y(w.y[s]), r, 0, 6.2832); }
+    g.fill();
+  }
+  // 名牌
+  const shown = wd.shown ?? [];
+  const closeUp = k > 90;
+  if (wd.self && closeUp) {
+    // 特寫：每顆細胞都有 6 個灰色名牌（正常的自身蛋白）
+    g.fillStyle = '#9aa6bd';
+    for (const s of vis) {
+      if (w.type[s] === M.EMPTY) continue;
+      for (let q = 0; q < 6; q++) {
+        const ang = (q / 6) * 6.2832 + 0.26;
+        tagRect(g, X(w.x[s]) + Math.cos(ang) * 0.47 * k, Y(w.y[s]) + Math.sin(ang) * 0.47 * k, ang, k);
+      }
+    }
+  }
+  if (shown.length) {
+    for (const s of vis) {
+      if (w.type[s] !== M.CANCER || w.hidden[s]) continue;
+      const cx = X(w.x[s]), cy = Y(w.y[s]), sc = grow(s);
+      if (shown.length <= 6) {
+        shown.forEach((tg, i) => {
+          if (!w.tags[s * M.TAGS + tg]) return;
+          g.fillStyle = tagColor(tg);
+          if (closeUp) {
+            const ang = ((i + 0.5) / 6) * 6.2832 + 0.26;
+            tagRect(g, cx + Math.cos(ang) * 0.47 * k, cy + Math.sin(ang) * 0.47 * k, ang, k);
+          } else {
+            const n = shown.length, ang = -1.5708 + (i - (n - 1) / 2) * 0.62;
+            g.beginPath(); g.arc(cx + Math.cos(ang) * 0.3 * k * sc, cy + Math.sin(ang) * 0.3 * k * sc, Math.max(1.5, 0.11 * k * sc), 0, 6.2832); g.fill();
+          }
+        });
+      } else {
+        // 很多種名牌：細胞外圈一圈彩色，弄丟的地方是缺口
+        g.lineWidth = Math.max(1.2, 0.1 * k * sc);
+        const seg = 6.2832 / shown.length;
+        shown.forEach((tg, i) => {
+          if (!w.tags[s * M.TAGS + tg]) return;
+          g.strokeStyle = tagColor(tg);
+          g.beginPath(); g.arc(cx, cy, 0.4 * k * sc, -1.5708 + i * seg, -1.5708 + (i + 0.82) * seg); g.stroke();
+        });
+      }
+    }
+  }
+  // T 細胞
+  for (const c of w.T) {
+    const x = X(lerp(c.px, c.x, alpha)), y = Y(lerp(c.py, c.y, alpha));
+    if (x < rect.x - 40 || x > rect.x + rect.w + 40 || y < rect.y - 40 || y > rect.y + rect.h + 40) continue;
+    const age = tNow - c.born;
+    let a = Math.min(1, age / 0.8);
+    if (c.dead >= 0) a *= clamp(1 - (tNow - c.dead) / 2);
+    if (a <= 0) continue;
+    const tired = c.tired >= 0;
+    const col = tired ? TIRED : tagColor(c.tag);
+    const r = 0.33 * k;
+    g.globalAlpha = a;
+    if (!tired) {
+      const grd = g.createRadialGradient(x, y, 0, x, y, r * 2.6);
+      grd.addColorStop(0, col); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = a * 0.55;
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, r * 2.6, 0, 6.2832); g.fill();
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = a;
+    }
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+    g.fillStyle = tired ? '#4a5060' : 'rgba(255,255,255,0.85)'; g.beginPath(); g.arc(x, y, r * 0.42, 0, 6.2832); g.fill();
+    if (c.busy > tNow) {          // 攻擊中：外圈閃爍
+      g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, 0.06 * k);
+      g.globalAlpha = a * (0.5 + 0.5 * Math.sin((c.busy - tNow) * 12));
+      g.beginPath(); g.arc(x, y, r * 1.5, 0, 6.2832); g.stroke();
+    }
+    if (tired && closeUp) text(g, 'z', x + r, y - r, { size: 0.3 * k, color: '#aab' });
+    g.globalAlpha = 1;
+  }
+  // 標題、字幕、計數
+  const big = rect.w > 1000;
+  if (wd.title) text(g, wd.title, rect.x + rect.w / 2, rect.y + 70, { size: big ? 48 : 44, align: 'center' });
+  if (v.caption) {
+    const a = clamp((pl.time - v.captionT) / 0.4);
+    text(g, v.caption, rect.x + rect.w / 2, rect.y + (wd.title ? 130 : 80), { size: 46, align: 'center', color: YELLOW, alpha: a });
+  }
+  if (pl.counter) {
+    let n = 0; for (let s = 0; s < w.N; s++) if (w.type[s] === M.CANCER) n++;
+    const nt = w.T.filter(c => c.dead < 0 && c.tired < 0).length;
+    text(g, `癌細胞 ${n}`, rect.x + 36, rect.y + rect.h - 40, { size: 38, color: '#ff8fa6' });
+    text(g, `T 細胞 ${nt}`, rect.x + 36, rect.y + rect.h - 92, { size: 38, color: '#9fe8ff' });
+  }
+  g.restore();
+}
+
+// 名牌：細胞膜上的小方塊（朝外）
+function tagRect(g, x, y, ang, k) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  const L = 0.16 * k, Wd = 0.09 * k;
+  g.beginPath(); g.roundRect(-Wd / 2, -L / 2, Wd + 0.06 * k, L, 0.02 * k); g.fill();
+  g.restore();
+}
+
+function draw(g, pl) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1920, 1080);
+  const d = pl.def;
+  if (d.kind === 'sim') {
+    const rs = rects(d.layout, pl.views.length);
+    pl.views.forEach((v, i) => drawWorld(g, v, rs[i], pl));
+    if (d.layout === 'split') { g.fillStyle = '#000'; g.fillRect(958, 0, 4, 1080); }
+  } else if (d.kind === 'card') drawCard(g, pl, d.card);
+  else if (d.kind === 'bars') drawBars(g, pl, d.data);
+  else if (d.kind === 'trial') drawTrial(g, pl);
+  // 示意模型標記（模擬畫面都加）
+  if (d.kind === 'sim' || d.kind === 'bars') {
+    g.save(); g.font = `600 30px ${FONT}`; g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText('示意模型・非真實比例', 1890, 1050); g.restore();
+  }
+}
+
+// 第 i 項出現的淡入比例
+const appear = (pl, i, dur = 0.5) => pl.show >= i ? clamp((pl.time - (pl.showT[i] ?? 0)) / dur) : 0;
+
+function drawCard(g, pl, card) {
+  const grd = g.createLinearGradient(0, 0, 0, 1080);
+  grd.addColorStop(0, '#0b1222'); grd.addColorStop(1, '#05070d');
+  g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+  if (card === 'news') {
+    text(g, '2026 年 8 月', 960, 230, { size: 52, align: 'center', color: '#9fb3d9', alpha: appear(pl, 1) });
+    text(g, '個人化 mRNA 癌症疫苗', 960, 360, { size: 96, align: 'center', weight: 900, alpha: appear(pl, 1) });
+    // 出現順序照旁白：病人人數(2) → 三期成功(3) → 開刀切除(4) → 目的(5)
+    text(g, '三期臨床試驗：成功', 960, 480, { size: 80, align: 'center', weight: 900, color: YELLOW, alpha: appear(pl, 3) });
+    const items = [['1,137 位黑色素瘤病人', 2], ['都已經開刀切除腫瘤', 4], ['目的：降低「復發」', 5]];
+    items.forEach(([s, n], i) => text(g, s, 960, 640 + i * 95, { size: 58, align: 'center', alpha: appear(pl, n) }));
+    text(g, '資料：Merck／Moderna 新聞稿；ESMO 2026 發表（INTerpath-001）', 960, 1020, { size: 28, align: 'center', color: '#7d8aa6', shadow: false, alpha: appear(pl, 1) });
+  } else if (card === 'process') {
+    const xs = [270, 730, 1190, 1650], y = 470;
+    const labels = ['切下來的腫瘤', '定序：找出突變', '挑出最多 34 個新名牌', '寫進一段 mRNA'];
+    for (let i = 0; i < 4; i++) {
+      const a = appear(pl, i + 1);
+      if (!a) continue;
+      g.save(); g.globalAlpha = a;
+      icon(g, i, xs[i], y, pl.time - (pl.showT[i + 1] ?? 0));
+      g.restore();
+      text(g, labels[i], xs[i], y + 230, { size: 44, align: 'center', alpha: a });
+      if (i < 3) {
+        const b = appear(pl, i + 2);
+        if (b) { g.save(); g.globalAlpha = b; g.fillStyle = '#5b6b8c'; g.beginPath();
+          g.moveTo(xs[i] + 170, y - 18); g.lineTo(xs[i] + 270, y - 18); g.lineTo(xs[i] + 270, y - 38); g.lineTo(xs[i] + 300, y); g.lineTo(xs[i] + 270, y + 38); g.lineTo(xs[i] + 270, y + 18); g.lineTo(xs[i] + 170, y + 18); g.fill(); g.restore(); }
+      }
+    }
+    text(g, '每一位病人的疫苗都不一樣', 960, 900, { size: 56, align: 'center', color: YELLOW, alpha: appear(pl, 5) });
+  }
+}
+
+function icon(g, i, x, y, age) {
+  if (i === 0) {          // 腫瘤：一團癌細胞
+    const r = P_rng(7);
+    for (let n = 0; n < 34; n++) {
+      let a, b; do { a = r() * 2 - 1; b = r() * 2 - 1; } while (a * a + b * b > 1);
+      g.fillStyle = CANCER_FILL; g.beginPath(); g.arc(x + a * 110, y + b * 110, 26, 0, 6.2832); g.fill();
+      g.fillStyle = CANCER_NUC; g.beginPath(); g.arc(x + a * 110, y + b * 110, 12, 0, 6.2832); g.fill();
+    }
+  } else if (i === 1) {   // 定序：一串鹼基，突變的地方標黃
+    const seq = 'ATGGCCTACGTTAGCATG';
+    g.font = `700 34px Menlo, monospace`; g.textAlign = 'center';
+    for (let row = 0; row < 3; row++) for (let c = 0; c < 6; c++) {
+      const ch = seq[(row * 6 + c + row) % seq.length];
+      const mut = (row === 0 && c === 4) || (row === 1 && c === 1) || (row === 2 && c === 3);
+      if (mut) { g.fillStyle = 'rgba(255,204,77,0.25)'; g.fillRect(x - 150 + c * 60 - 4 + 0, y - 100 + row * 80 - 34, 50, 46); }
+      g.fillStyle = mut ? YELLOW : '#9fb3d9';
+      g.fillText(ch, x - 150 + c * 60 + 21, y - 100 + row * 80);
+    }
+  } else if (i === 2) {   // 34 個彩色名牌
+    for (let n = 0; n < 34; n++) {
+      const c = n % 7, rr = Math.floor(n / 7);
+      g.fillStyle = tagColor(n);
+      g.beginPath(); g.roundRect(x - 150 + c * 44, y - 110 + rr * 50, 32, 38, 6); g.fill();
+    }
+  } else {                // mRNA：一條彩色波浪
+    g.lineWidth = 10; g.lineCap = 'round';
+    for (let n = 0; n < 34; n++) {
+      const u0 = n / 34, u1 = (n + 1) / 34;
+      g.strokeStyle = tagColor(n);
+      g.beginPath();
+      for (let u = u0; u <= u1 + 1e-9; u += (u1 - u0) / 6) {
+        const px = x - 170 + u * 340, py = y + Math.sin(u * 6.2832 * 2.5 + age * 2) * 55;
+        if (u === u0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+  }
+}
+const P_rng = M.rng;
+
+// 統計條：data = [{ label, escaped, total }]
+function drawBars(g, pl, data) {
+  g.fillStyle = '#070a12'; g.fillRect(0, 0, 1920, 1080);
+  text(g, '同一個模型各跑 100 次：癌細胞逃脫的次數', 960, 150, { size: 60, align: 'center', weight: 800 });
+  const x0 = 420, x1 = 1640, top = 280, rowH = 170;
+  data.forEach((d, i) => {
+    const a = appear(pl, i + 1, 1.2);
+    const y = top + i * rowH;
+    text(g, d.label, x0 - 40, y + 72, { size: 50, align: 'right', alpha: a ? 1 : 0.35 });
+    g.fillStyle = '#1a2235'; g.fillRect(x0, y + 20, x1 - x0, 80);
+    const frac = d.escaped / d.total * smooth(a);
+    g.fillStyle = i === 0 ? '#ff6f8e' : i === data.length - 1 ? '#3fe0ff' : '#ffb36b';
+    g.fillRect(x0, y + 20, (x1 - x0) * frac, 80);
+    if (a > 0.3) text(g, `${Math.round(d.escaped / d.total * 100 * smooth(a))} 次`, x0 + (x1 - x0) * frac + 24, y + 78, { size: 50, alpha: clamp((a - 0.3) / 0.7) });
+  });
+}
+
+// 試驗資料：每 100 位病人，兩年後沒有復發的人數（只畫公布的數字）
+function drawTrial(g, pl) {
+  g.fillStyle = '#070a12'; g.fillRect(0, 0, 1920, 1080);
+  if (pl.show < 3) {
+    text(g, '兩年後，每 100 位病人中「沒有復發」的人數', 960, 120, { size: 58, align: 'center', weight: 800 });
+    const groups = [{ x: 150, label: '只用免疫藥物', n: 70.0, i: 1 }, { x: 1010, label: '免疫藥物＋疫苗', n: 82.2, i: 2 }];
+    for (const gr of groups) {
+      const a = appear(pl, gr.i, 2.5);
+      text(g, gr.label, gr.x + 380, 220, { size: 50, align: 'center', alpha: pl.show >= gr.i ? 1 : 0.35 });
+      for (let q = 0; q < 100; q++) {
+        const cx = gr.x + 40 + (q % 10) * 76, cy = 300 + Math.floor(q / 10) * 66;
+        const on = q < Math.round(gr.n) && q < 100 * smooth(a);
+        person(g, cx, cy, on ? '#58e0a0' : '#2a3245');
+      }
+      if (a > 0.5) text(g, `約 ${Math.round(gr.n)} 位`, gr.x + 380, 990, { size: 64, align: 'center', weight: 900, color: '#58e0a0', alpha: clamp((a - 0.5) * 2) });
+    }
+    text(g, '資料：INTerpath-001 三期試驗，兩年無復發比例 82.2% vs 70.0%（ESMO 2026）', 960, 1055, { size: 26, align: 'center', color: '#7d8aa6', shadow: false });
+  } else {
+    // 時間軸：前 6 個月兩組差不多，之後差距拉開（只標示公布的風險比）
+    text(g, '疫苗什麼時候開始有效呢？', 960, 170, { size: 60, align: 'center', weight: 800 });
+    const x0 = 260, x1 = 1660, y = 520, m6 = x0 + (x1 - x0) * 6 / 24;
+    const a = appear(pl, 3, 1.5), b = appear(pl, 4, 1.5);
+    g.fillStyle = '#2a3245'; g.fillRect(x0, y - 8, x1 - x0, 16);
+    g.fillStyle = '#5b6b8c'; g.fillRect(x0, y - 8, (m6 - x0) * smooth(a), 16);
+    g.fillStyle = '#58e0a0'; g.fillRect(m6, y - 8, (x1 - m6) * smooth(b), 16);
+    for (const [mo, lab] of [[0, '開始治療'], [6, '6 個月'], [24, '2 年']]) {
+      const x = x0 + (x1 - x0) * mo / 24;
+      g.fillStyle = '#9fb3d9'; g.fillRect(x - 3, y - 30, 6, 60);
+      text(g, lab, x, y + 80, { size: 40, align: 'center', color: '#9fb3d9' });
+    }
+    text(g, '兩組差不多', (x0 + m6) / 2, y - 70, { size: 50, align: 'center', alpha: a });
+    text(g, '差距慢慢拉開', (m6 + x1) / 2, y - 70, { size: 50, align: 'center', color: '#58e0a0', alpha: b });
+    text(g, '疫苗每 3 週打一劑，T 細胞需要時間訓練、增加', 960, 800, { size: 46, align: 'center', color: YELLOW, alpha: appear(pl, 5) });
+    text(g, '資料：INTerpath-001，前 6 個月風險比 0.99；6 個月後 0.42（ESMO 2026）', 960, 1055, { size: 26, align: 'center', color: '#7d8aa6', shadow: false });
+  }
+}
+
+function person(g, x, y, col) {
+  g.fillStyle = col;
+  g.beginPath(); g.arc(x + 20, y + 10, 10, 0, 6.2832); g.fill();
+  g.beginPath(); g.roundRect(x + 6, y + 24, 28, 28, [12, 12, 4, 4]); g.fill();
+}
+
+// ===== 各場景的示範時間軸（秒）=====
+const view = document.getElementById('view');
+const DEMO = {
+  normal: [{ t: 0, speed: 3 }, { t: 15, do: 'end' }],
+  residual: [{ t: 0, speed: 1 }, { t: 0, counter: true }, { t: 8, speed: 6, ramp: 2 }, { t: 30, do: 'end' }],
+  tags: [{ t: 0, speed: 1 }, { t: 0, cam: { cx: 48, cy: 27, span: 5 } }, { t: 20, do: 'end' }],
+  brake: [{ t: 0, speed: 4 }, { t: 0, counter: true }, { t: 30, do: 'end' }],
+  vaccine: [{ t: 0, speed: 4 }, { t: 0, counter: true }, { t: 35, do: 'end' }],
+  patients: [{ t: 0, speed: 4 }, { t: 0, counter: true }, { t: 30, do: 'end' }],
+  escape: [{ t: 0, speed: 5 }, { t: 0, counter: true }, { t: 40, do: 'end' }],
+  outro: [{ t: 0, speed: 3 }, { t: 0, cam: { cx: 48, cy: 27, span: 10 } }, { t: 1, cam: { cx: 48, cy: 27, span: 27 }, move: 12 }, { t: 15, do: 'end' }],
+  news: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i, show: n })).concat([{ t: 8, do: 'end' }]),
+  process: [1, 2, 3, 4, 5].map((n, i) => ({ t: 0.5 + i * 1.5, show: n })).concat([{ t: 10, do: 'end' }]),
+  bars: [1, 2, 3, 4].map((n, i) => ({ t: 0.5 + i * 1.5, show: n })).concat([{ t: 9, do: 'end' }]),
+  trial: [{ t: 0.5, show: 1 }, { t: 3, show: 2 }, { t: 7, show: 3 }, { t: 9, show: 4 }, { t: 11, show: 5 }, { t: 14, do: 'end' }],
+};
+
+mount({
+  canvas: document.getElementById('view'),
+  scenes: [["news","新聞重點"],["normal","正常的組織"],["residual","手術後殘留"],["tags","名牌特寫"],["brake","癌細胞踩煞車"],["process","疫苗製作流程"],["vaccine","打了疫苗之後"],["patients","一人一支"],["escape","只教一種：免疫逃脫"],["bars","教幾種才夠"],["trial","試驗結果"],["outro","巡邏的 T 細胞"]],
+  make: k => new Player(k, k === 'bars' ? { data: [['教 1 種', 100], ['教 2 種', 16], ['教 3 種', 1], ['教 34 種', 0]].map(([label, escaped]) => ({ label, escaped, total: 100 })) } : {}, DEMO[k]),
+  draw,
+});
+</script>
+</body>
+</html>

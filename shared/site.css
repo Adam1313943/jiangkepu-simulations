@@ -11,6 +11,10 @@ a { color: #9cc4ff; }
 #siteBar .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa4ba; }
 #siteBar .yt { background: #d8362a; color: #fff; font-weight: 600; }
 #siteBar.float { position: fixed; }
+.lang { font: inherit; font-size: 13px; color: #e8ecf4; background: #1b2336; border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 5px 8px; max-width: 112px; }
+.home .lang { float: right; font-size: 14px; }
+html[lang=ja] body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif; }
+html[lang=zh-Hans] body { font-family: -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
 
 /* 場景播放頁 */
 main.sim { max-width: 1280px; margin: 0 auto; padding: 16px; }
@@ -40,3 +44,4 @@ main.sim canvas:fullscreen { border-radius: 0; object-fit: contain; }
 .card .go { display: inline-block; background: #ffcc4d; color: #1a1300; font-weight: 600; text-decoration: none; padding: 6px 14px; border-radius: 8px; margin-right: 12px; }
 .home footer { color: #9aa4ba; font-size: 14px; }
 @media (max-width: 760px) { #siteBar .title { visibility: hidden; } #siteBar .src { display: none; } }
+@media (max-width: 480px) { #siteBar { gap: 4px; padding: 0 6px; font-size: 13px; } #siteBar a { padding: 8px; } #siteBar .title { flex: 1 1 0; } .lang { max-width: 88px; padding: 5px 4px; } .home h1 { clear: both; margin-top: 12px; } }

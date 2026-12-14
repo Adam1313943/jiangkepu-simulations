@@ -4,18 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>講科普｜互動模擬</title>
+<link rel="alternate" hreflang="zh-Hant" href="https://sim.momosoft.one/">
+<link rel="alternate" hreflang="zh-Hans" href="https://sim.momosoft.one/zh-cn/">
+<link rel="alternate" hreflang="en" href="https://sim.momosoft.one/en/">
+<link rel="alternate" hreflang="ja" href="https://sim.momosoft.one/ja/">
 <meta name="description" content="YouTube 頻道「講科普」影片裡的模擬，可以直接在瀏覽器裡看，也可以打開原始碼檢查。">
 <link rel="stylesheet" href="shared/site.css">
 <script src="shared/stats.js" defer></script>
 </head>
 <body class="home">
 <header>
+  <select class="lang" aria-label="Language" data-no-i18n onchange="location.href=this.value+location.hash"><option value="" selected>繁體中文</option><option value="zh-cn/">简体中文</option><option value="en/">English</option><option value="ja/">日本語</option></select>
   <h1>影片裡的模擬，自己動手看</h1>
   <p>這裡收錄 YouTube 頻道「講科普」的模擬程式，直接在瀏覽器裡執行。想知道數字怎麼來的，可以打開原始碼檢查。</p>
   <a href="https://www.youtube.com/@講科普">YouTube 頻道</a><a href="https://github.com/Adam1313943/jiangkepu-simulations">GitHub 原始碼</a>
 </header>
 <main class="grid">
 <article class="card"><a href="ep02/friends.html"><img src="thumbs/friends.jpg" alt=""></a><div class="body"><small>和朋友玩</small><h2>三體：誰先被甩出去？</h2><p>輸入三個名字，或放上照片，把你們變成三顆星。重力最後會留下誰？</p><div><a class="go" href="ep02/friends.html">開始玩</a></div></div></article>
+<article class="card"><a href="ep13/"><img src="thumbs/ep13.jpg" alt="" loading="lazy"></a><div class="body"><small>第 13 集・15 段模擬</small><h2>太陽系的盡頭，真的有一道牆？</h2><p>穿過太陽吹出來的泡泡，看看火牆為什麼燒不了人、它替我們擋掉什麼，再把比鄰星放到台南。</p><div><a class="go" href="ep13/">打開模擬</a><a href="https://www.youtube.com/@講科普">看影片</a></div></div></article>
 <article class="card"><a href="ep12/"><img src="thumbs/ep12.jpg" alt="" loading="lazy"></a><div class="body"><small>第 12 集・11 段模擬</small><h2>冥王星的天空，正在掉下來？</h2><p>追一個影子量出冥王星的空氣，再看氮冰怎麼像心跳一樣推動整顆星球的風。</p><div><a class="go" href="ep12/">打開模擬</a><a href="https://www.youtube.com/watch?v=9HvnzfuPrQ4">看影片</a></div></div></article>
 <article class="card"><a href="ep11/"><img src="thumbs/ep11.jpg" alt="" loading="lazy"></a><div class="body"><small>第 11 集・12 段模擬</small><h2>馬斯克：真實的機率只有幾十億分之一｜我們活在模擬裡？</h2><p>三扇門、生命遊戲、雙縫、宇宙射線：如果宇宙是程式，有辦法從裡面查出來嗎？</p><div><a class="go" href="ep11/">打開模擬</a><a href="https://www.youtube.com/watch?v=-N_G8VZXgVM">看影片</a></div></div></article>
 <article class="card"><a href="ep09/"><img src="thumbs/ep09.jpg" alt="" loading="lazy"></a><div class="body"><small>第 9 集・10 段模擬</small><h2>銀河有幾千億顆星！外星人呢？他們都到哪去了？</h2><p>用德雷克方程式估算文明數量、模擬銀河殖民，再看看結果為什麼能從 1 變成幾百萬。</p><div><a class="go" href="ep09/">打開模擬</a><a href="https://www.youtube.com/watch?v=uEnHHQUFS7A">看影片</a></div></div></article>
@@ -28,6 +34,6 @@
 <article class="card"><a href="ep02/"><img src="thumbs/ep02.jpg" alt="" loading="lazy"></a><div class="body"><small>第 2 集・可自由操作</small><h2>三體可能存在嗎？</h2><p>三顆恆星互相拉扯會怎樣？起點只差一點點，結果會差多少？可以隨機產生新的三體，也可以推一下 8 字形軌道。</p><div><a class="go" href="ep02/">打開模擬</a><a href="https://www.youtube.com/watch?v=uPNJHlIjXYw">看影片</a></div></div></article>
 <article class="card"><a href="ep01/"><img src="thumbs/ep01.jpg" alt="" loading="lazy"></a><div class="body"><small>第 1 集・可自由操作</small><h2>太陽變成黑洞！地球會被吸進去嗎？</h2><p>把太陽換成同樣質量的黑洞，行星軌道會變嗎？自己按下按鈕、調整黑洞質量，或從地球的角度看最後一道陽光。</p><div><a class="go" href="ep01/">打開模擬</a><a href="https://www.youtube.com/watch?v=iV4SUnONxTw">看影片</a></div></div></article>
 </main>
-<footer><p>所有模擬都是簡化的示意模型，用來幫助理解，不是研究工具。程式碼採 GPL-3.0 授權；第 12 集的星球影像來自 NASA，出處見 <a href="https://github.com/Adam1313943/jiangkepu-simulations/blob/main/ASSETS.md">ASSETS.md</a>。</p><p>本站有匿名使用統計，只看哪些模擬有人玩，不用 Cookie，也不會記錄你輸入的名字和照片。</p></footer>
+<footer><p>所有模擬都是簡化的示意模型，用來幫助理解，不是研究工具。程式碼採 GPL-3.0 授權；第 12、13 集的星球影像來自 NASA，出處見 <a href="https://github.com/Adam1313943/jiangkepu-simulations/blob/main/ASSETS.md">ASSETS.md</a>。</p><p>本站有匿名使用統計，只看哪些模擬有人玩，不用 Cookie，也不會記錄你輸入的名字和照片。</p></footer>
 </body>
 </html>
