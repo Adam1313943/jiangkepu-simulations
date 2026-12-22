@@ -25,6 +25,15 @@
 
 「新地圖」場景是依 NASA 2026 年 12 月新聞稿重新繪製的示意圖，不是原始資料。
 
+## 第 14 集的素材（`ep14/`）
+
+| 檔案 | 原始素材 | 標示 | 修改 |
+|---|---|---|---|
+| `tex/mars.jpg` | [Mars Viking MDIM21 Color Mosaic](https://commons.wikimedia.org/wiki/File:Mars_Viking_MDIM21_ClrMosaic_1km.jpg) | NASA／JPL／USGS（公有領域） | 縮放 |
+| `tex/earth.jpg` | [Blue Marble](https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57752/) | NASA Earth Observatory／NASA Goddard Space Flight Center | 縮放 |
+
+生物圈二號的氧氣曲線、六道關卡的人數與工作量都是示意，數字依片中引用的研究（Severinghaus et al. 1994、Salotti 2020、Jakosky & Edwards 2018、好奇號 RAD 量測）。
+
 ## 外部套件
 
 - 第 1 集從 CDN 載入 [three.js](https://github.com/mrdoob/three.js) 0.169.0（MIT 授權）。

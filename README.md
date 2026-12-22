@@ -24,6 +24,7 @@ YouTube 頻道「[講科普](https://www.youtube.com/@講科普)」每一集的�
 | 第 11 集 | [我們活在模擬裡？](https://www.youtube.com/watch?v=-N_G8VZXgVM) | [`ep11`](ep11)：生命遊戲、雙縫、宇宙射線 |
 | 第 12 集 | [冥王星的天空，正在掉下來？](https://www.youtube.com/watch?v=9HvnzfuPrQ4) | [`ep12`](ep12)：掩星、氮冰的心跳、氣壓變化 |
 | 第 13 集 | [太陽系的盡頭，真的有一道牆？](https://www.youtube.com/watch?v=qRrcBXw8SRk) | [`ep13`](ep13)：太陽風泡泡、五萬度的火牆、宇宙射線與台灣縮尺 |
+| 第 14 集 | [2028 年，真的可以移民火星嗎？](https://www.youtube.com/watch?v=_FgmYhPaWck) | [`ep14`](ep14)：發射窗口、會沸騰的溫水、輻射劑量、改造火星與生物圈二號消失的氧氣 |
 
 第 1、2 集可以自由操作；第 3 集之後是把影片裡的場景一段一段播放，可以暫停、重播和跳段。第 10 集尚未發布。
 
@@ -64,5 +65,5 @@ python3 -m http.server 8000
 ## 授權
 
 - 程式碼：[GPL-3.0](LICENSE)。可以自由使用和修改；散布修改版時，也要用同樣的授權公開原始碼。
-- 第 12、13 集的星球影像與第 1 集使用的外部套件：見 [ASSETS.md](ASSETS.md)。
+- 第 12～14 集的星球影像與第 1 集使用的外部套件：見 [ASSETS.md](ASSETS.md)。
 - 影片、旁白、頻道名稱與標誌不在授權範圍內。
